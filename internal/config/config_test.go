@@ -18,6 +18,11 @@ func TestExampleConfigLoads(t *testing.T) {
 	if len(cfg.Categories) != 3 {
 		t.Fatalf("example categories = %d, want 3", len(cfg.Categories))
 	}
+	for i, category := range cfg.Categories {
+		if len(category.MediaExtensions) == 0 {
+			t.Errorf("example category %d has no media allowlist", i)
+		}
+	}
 	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindShow || cfg.Categories[2].Kind != KindShow {
 		t.Errorf("example kinds = %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind)
 	}
@@ -33,13 +38,28 @@ func TestExampleConfigLoads(t *testing.T) {
 	}
 }
 
+func TestLoadCategoryMediaExtensionsAndRejectLegacyGlobalList(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(writeConfig(t, `{"categories":[{"name":"mv","kind":"musicvideo","roots":[],"media_extensions":[".flv",".mkv"],"templates":{"folder":"","season":"","file":""}}]}`))
+	if err != nil {
+		t.Fatalf("Load category extensions: %v", err)
+	}
+	if len(cfg.Categories) != 1 || len(cfg.Categories[0].MediaExtensions) != 2 || cfg.Categories[0].MediaExtensions[0] != ".flv" {
+		t.Errorf("category extensions = %+v", cfg.Categories)
+	}
+	if _, err := Load(writeConfig(t, `{"media_extensions":[".mkv"]}`)); err == nil {
+		t.Fatal("Load accepted legacy top-level media_extensions")
+	}
+}
+
 func TestLoadMissingFileUsesNeutralDefaultsWithoutWriting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load missing: %v", err)
 	}
-	if len(cfg.Categories) != 0 || len(cfg.MediaExtensions) != 0 {
+	if len(cfg.Categories) != 0 {
 		t.Errorf("missing config has active library settings: %+v", cfg)
 	}
 	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
@@ -85,6 +105,19 @@ func TestLoadDefaultsSurviveOmittedFields(t *testing.T) {
 	}
 }
 
+func TestValidateAllowsSameExtensionInDifferentCategories(t *testing.T) {
+	t.Parallel()
+
+	cfg := DefaultConfig()
+	cfg.Categories = []Category{
+		{Name: "movies", Kind: KindMovie, MediaExtensions: []string{".mkv"}},
+		{Name: "tv", Kind: KindShow, MediaExtensions: []string{".mkv"}},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate cross-category extension reuse: %v", err)
+	}
+}
+
 func TestDefaultConfigReturnsIndependentSlices(t *testing.T) {
 	first := DefaultConfig()
 	first.Probe.Command[0] = "changed"
@@ -100,8 +133,12 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		mutate  func(*Config)
 		wantErr string
 	}{
-		{name: "bad extension", mutate: func(c *Config) { c.MediaExtensions = []string{"mkv"} }, wantErr: "media_extensions"},
-		{name: "duplicate extension", mutate: func(c *Config) { c.MediaExtensions = []string{".mkv", ".MKV"} }, wantErr: "duplicate"},
+		{name: "bad extension", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMovie, MediaExtensions: []string{"mkv"}}}
+		}, wantErr: "media_extensions"},
+		{name: "duplicate extension", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMovie, MediaExtensions: []string{".mkv", ".MKV"}}}
+		}, wantErr: "duplicate"},
 		{name: "bad timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 0 }, wantErr: "timeout_seconds"},
 		{name: "overflow timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 9223372037 }, wantErr: "timeout_seconds"},
 		{name: "bad workers", mutate: func(c *Config) { c.Probe.Workers = 0 }, wantErr: "workers"},

@@ -1,5 +1,4 @@
 {
-  "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".mp3"],
   "companion_suffixes": [".srt", ".ass", ".ssa", ".sub", ".idx", "-poster.jpg", "-fanart.jpg", "-thumb.jpg"],
   "batch": {
     "folder": true,
@@ -17,6 +16,7 @@
       "name": "movies",
       "kind": "movie",
       "roots": ["/mnt/e/movies", "/mnt/e/archive/MOVIES"],
+      "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"],
       "templates": {
         "folder": "${movie.title}.${movie.year}",
         "season": "",
@@ -42,6 +42,7 @@
       "name": "tv",
       "kind": "show",
       "roots": ["/mnt/e/tvrip", "/mnt/e/archive/TV"],
+      "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"],
       "templates": {
         "folder": "${tvshow.title}.${tvshow.year}",
         "season": "S${season, \"%02d\"}",
@@ -57,6 +58,7 @@
       "name": "anime",
       "kind": "show",
       "roots": ["/mnt/e/anime", "/mnt/e/archive/ANIME"],
+      "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"],
       "templates": {
         "folder": "${tvshow.title}.${tvshow.year}",
         "season": "S${season, \"%02d\"}",

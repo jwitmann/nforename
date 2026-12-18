@@ -405,6 +405,62 @@ func TestBatchInvalidFolderDiagnosticsAreRepeatable(t *testing.T) {
 	}
 }
 
+func TestBatchIgnoresExtensionsDisallowedBySelectedCategory(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "allowed")
+	writeBatchFile(t, library, "Other.nfo", `<movie><title>Ignored</title></movie>`)
+	ignored := writeBatchFile(t, library, "Other.mp4", "ignored")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories[0].MediaExtensions = []string{".mkv"}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Errorf("diagnostics/operations = %+v/%+v, want only allowed pair", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "New.mkv")); err != nil {
+		t.Error(err)
+	}
+	if got := readBatchFile(t, ignored); got != "ignored" {
+		t.Error("disallowed media was processed")
+	}
+	if _, err := os.Stat(filepath.Join(library, "Other.nfo")); err != nil {
+		t.Error("disallowed media NFO was processed")
+	}
+}
+
+func TestBatchEmptyCategoryAllowlistIsInert(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>New</title></movie>`)
+	media := writeBatchFile(t, library, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories[0].MediaExtensions = nil
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("empty allowlist produced diagnostics/operations: %+v/%+v", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readBatchFile(t, media); got != "media" {
+		t.Error("empty allowlist processed media")
+	}
+}
+
 func TestBatchUsesLongestRootCategoryAcrossOverlaps(t *testing.T) {
 	t.Parallel()
 
@@ -415,12 +471,13 @@ func TestBatchUsesLongestRootCategoryAcrossOverlaps(t *testing.T) {
 	}
 	writeBatchFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
 	writeBatchFile(t, nested, "Old.mkv", "media")
+	writeBatchFile(t, nested, "Other.nfo", `<movie><title>Ignored</title></movie>`)
+	ignored := writeBatchFile(t, nested, "Other.mp4", "outer-allowed-inner-disallowed")
 	cfg := config.DefaultConfig()
-	cfg.MediaExtensions = []string{".mkv"}
 	cfg.Probe.Refresh = config.RefreshNever
 	cfg.Categories = []config.Category{
-		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, Templates: config.Templates{File: `${movie.title}.outer`}},
-		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, Templates: config.Templates{File: `${movie.title}.inner`}},
+		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${movie.title}.outer`}},
+		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.inner`}},
 	}
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
 	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
@@ -432,6 +489,12 @@ func TestBatchUsesLongestRootCategoryAcrossOverlaps(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(nested, "New.inner.mkv")); err != nil {
 		t.Errorf("longest root category was not used: %v", err)
+	}
+	if got := readBatchFile(t, ignored); got != "outer-allowed-inner-disallowed" {
+		t.Error("outer category allowlist overrode nested category rejection")
+	}
+	if _, err := os.Stat(filepath.Join(nested, "Other.nfo")); err != nil {
+		t.Error("nested-disallowed NFO was processed")
 	}
 }
 
@@ -580,11 +643,10 @@ func TestBatchPlanningIsDryAndRepeatable(t *testing.T) {
 
 func batchConfig(root string, kind config.Kind, folder, season, file string) *config.Config {
 	cfg := config.DefaultConfig()
-	cfg.MediaExtensions = []string{".mkv", ".mp4"}
 	cfg.CompanionSuffixes = []string{".srt", "-poster.jpg"}
 	cfg.Probe.Refresh = config.RefreshNever
 	cfg.Categories = []config.Category{{
-		Name: "test", Kind: kind, Roots: []string{root},
+		Name: "test", Kind: kind, Roots: []string{root}, MediaExtensions: []string{".mkv", ".mp4"},
 		Templates: config.Templates{Folder: folder, Season: season, File: file},
 	}}
 	return cfg

@@ -169,7 +169,16 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: walkErr.Error()})
 				return nil
 			}
-			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !direct.IsMediaExtension(filepath.Ext(path), p.Config.MediaExtensions) {
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
+			associationRoot := root
+			category, categoryRoot, err := direct.SelectCategory(p.Config, path)
+			if err != nil {
+				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: err.Error()})
+				return nil
+			}
+			if !direct.IsMediaExtension(filepath.Ext(path), category.MediaExtensions) {
 				return nil
 			}
 			info, err := fsstate.RegularFile(path)
@@ -177,12 +186,6 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 				return nil
 			}
 			seen = append(seen, info)
-			associationRoot := root
-			category, categoryRoot, err := direct.SelectCategory(p.Config, path)
-			if err != nil {
-				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: err.Error()})
-				return nil
-			}
 			associationRoot.category = category
 			associationRoot.categoryRoot = categoryRoot
 			unit, diagnostic := p.associate(associationRoot, path, showCache)

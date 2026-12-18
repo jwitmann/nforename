@@ -203,14 +203,13 @@ func complexBatchCLIFixture(t *testing.T) (root, configPath string) {
 		}
 	}
 	document := map[string]any{
-		"media_extensions":   []string{".mkv"},
 		"companion_suffixes": []string{".srt"},
 		"probe": map[string]any{
 			"refresh": config.RefreshMissing,
 			"command": []string{os.Args[0], "-test.run=^TestBatchProbeHelper$", "--", "batch-probe"},
 		},
 		"categories": []any{map[string]any{
-			"name": "shows", "kind": config.KindShow, "roots": []string{root},
+			"name": "shows", "kind": config.KindShow, "roots": []string{root}, "media_extensions": []string{".mkv"},
 			"templates": map[string]any{
 				"folder": "${tvshow.title}.${tvshow.year}", "season": "S${season, \"%02d\"}",
 				"file": "${folder}.S${season, \"%02d\"}.E${episode, \"%02d\"}.${video.height}",

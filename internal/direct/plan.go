@@ -176,7 +176,7 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 	if err != nil {
 		return nil, err
 	}
-	mediaPath, nfoPath, err := resolveInput(input, p.Config.MediaExtensions)
+	mediaPath, nfoPath, err := resolveInput(input, category.MediaExtensions)
 	if err != nil {
 		return nil, err
 	}

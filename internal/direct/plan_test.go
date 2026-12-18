@@ -230,6 +230,43 @@ func TestPlanRejectsRepeatedEpisodeNumbering(t *testing.T) {
 	}
 }
 
+func TestPlanDirectUsesLongestCategoryAllowlistAcrossOverlap(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	nested := filepath.Join(library, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDirectFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
+	media := writeDirectFile(t, nested, "Old.mkv", "media")
+	writeDirectFile(t, nested, "Other.nfo", `<movie><title>Ignored</title></movie>`)
+	other := writeDirectFile(t, nested, "Other.mp4", "outer-allowed-inner-disallowed")
+	cfg := config.DefaultConfig()
+	cfg.Probe.Refresh = config.RefreshNever
+	cfg.Categories = []config.Category{
+		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${movie.title}.outer`}},
+		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.inner`}},
+	}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	if _, err := planner.Plan(context.Background(), other); err == nil {
+		t.Fatal("direct planner used outer allowlist for inner-disallowed media")
+	}
+	plan, err := planner.Plan(context.Background(), media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(nested, "New.inner.mkv")); err != nil {
+		t.Errorf("direct longest-category allowlist was not used: %v", err)
+	}
+	if got := readDirectFile(t, other); got != "outer-allowed-inner-disallowed" {
+		t.Error("inner-disallowed direct media changed")
+	}
+}
+
 func TestPlanBlankTemplateIsNoOpWithoutProber(t *testing.T) {
 	t.Parallel()
 
@@ -263,11 +300,10 @@ func TestPlanRejectsInputOutsideConfiguredRoots(t *testing.T) {
 
 func directConfig(root string, kind config.Kind, folder, file string) *config.Config {
 	cfg := config.DefaultConfig()
-	cfg.MediaExtensions = []string{".mkv", ".mp4"}
 	cfg.CompanionSuffixes = []string{".srt", "-poster.jpg"}
 	cfg.Probe.Refresh = config.RefreshNever
 	cfg.Categories = []config.Category{{
-		Name: "test", Kind: kind, Roots: []string{root},
+		Name: "test", Kind: kind, Roots: []string{root}, MediaExtensions: []string{".mkv", ".mp4"},
 		Templates: config.Templates{Folder: folder, File: file},
 	}}
 	return cfg

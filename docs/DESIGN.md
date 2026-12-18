@@ -107,7 +107,6 @@ paths are examples only; code contains no hardcoded library roots.
 
 ```json
 {
-  "media_extensions": [".mkv", ".mp4", ".mp3"],
   "companion_suffixes": [".srt", ".ass", "-poster.jpg", "-fanart.jpg"],
   "batch": {"folder": true, "season": true, "file": true},
   "probe": {
@@ -121,6 +120,7 @@ paths are examples only; code contains no hardcoded library roots.
       "name": "movies",
       "kind": "movie",
       "roots": ["/mnt/e/movies", "/mnt/e/archive/MOVIES"],
+      "media_extensions": [".mkv", ".mp4", ".avi"],
       "templates": {
         "folder": "${movie.title}.${movie.year}",
         "season": "",
@@ -154,9 +154,11 @@ Category names are user-defined and unique. `kind` selects behavior:
 - `audio`: same-basename audio NFO, without a Kodi database.
 
 The committed example declares separate `movies`, `tv`, and `anime` categories
-because their roots/templates differ. Audio and music-video categories can be
-added with their own roots/templates; no old PHP tooling or Kodi music database
-is read. As with every kind, audio without an NFO is skipped.
+because their roots/templates differ. Each category owns its `media_extensions`
+allowlist; there is no shared top-level list, and direct/batch resolution uses
+only the selected category's extensions. Audio and music-video categories can be
+added with their own roots/extensions/templates; no old PHP tooling or Kodi music
+database is read. As with every kind, audio without an NFO is skipped.
 
 ### 4.3 Companion suffixes
 

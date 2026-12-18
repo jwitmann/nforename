@@ -81,20 +81,20 @@ type Cleanup struct {
 	File   CleanupRules `json:"file"`
 }
 
-// Category binds roots to one discovery kind and its templates. An empty Roots
-// list makes a category inert without changing its declared configuration.
+// Category binds roots and their allowed media extensions to one discovery kind
+// and its templates. Empty roots or extensions make discovery inert.
 type Category struct {
-	Name      string    `json:"name"`
-	Kind      Kind      `json:"kind"`
-	Roots     []string  `json:"roots"`
-	Templates Templates `json:"templates"`
-	Cleanup   Cleanup   `json:"cleanup"`
+	Name            string    `json:"name"`
+	Kind            Kind      `json:"kind"`
+	Roots           []string  `json:"roots"`
+	MediaExtensions []string  `json:"media_extensions"`
+	Templates       Templates `json:"templates"`
+	Cleanup         Cleanup   `json:"cleanup"`
 }
 
 // Config mirrors config/config.json.example. Persisted numeric settings use
 // explicit int64 types.
 type Config struct {
-	MediaExtensions   []string   `json:"media_extensions"`
 	CompanionSuffixes []string   `json:"companion_suffixes"`
 	Batch             Batch      `json:"batch"`
 	Probe             Probe      `json:"probe"`
@@ -246,9 +246,6 @@ func validateJSONArray(decoder *json.Decoder, token json.Token, elementType refl
 // Validate checks structural safety and compiles cleanup RE2 patterns.
 // Template parsing is performed by the planning phase before any write.
 func (c *Config) Validate() error {
-	if err := validateStrings("media_extensions", c.MediaExtensions, true); err != nil {
-		return err
-	}
 	if err := validateStrings("companion_suffixes", c.CompanionSuffixes, false); err != nil {
 		return err
 	}
@@ -279,6 +276,9 @@ func (c *Config) Validate() error {
 	seenNames := make(map[string]struct{}, len(c.Categories))
 	rootOwners := make(map[string]string)
 	for i, category := range c.Categories {
+		if err := validateStrings(fmt.Sprintf("categories[%d].media_extensions", i), category.MediaExtensions, true); err != nil {
+			return err
+		}
 		if category.Name == "" {
 			return fmt.Errorf("categories[%d].name must not be empty", i)
 		}

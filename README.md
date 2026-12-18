@@ -68,8 +68,9 @@ cp config/config.json.example config/config.json
 ```
 
 The example declares movies, TV, and anime with their actual example roots and
-separate templates. Audio and music-video categories use the same NFO-only
-architecture and can be added without a Kodi music database.
+separate templates. Each category owns its `media_extensions` allowlist; there
+is no shared top-level extension list. Audio and music-video categories use the
+same NFO-only architecture and can be added without a Kodi music database.
 
 A typical show filename template is:
 

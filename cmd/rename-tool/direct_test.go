@@ -110,14 +110,13 @@ func TestRunDirectApplyFailureExitsOne(t *testing.T) {
 
 	_, configPath, mediaPath, nfoPath := directCLIFixture(t)
 	document := map[string]any{
-		"media_extensions":   []string{".mkv"},
 		"companion_suffixes": []string{},
 		"probe": map[string]any{
 			"refresh": config.RefreshAlways,
 			"command": []string{os.Args[0], "-test.run=^TestCLIProbeHelper$", "--", "mutate-nfo"},
 		},
 		"categories": []any{map[string]any{
-			"name": "movies", "kind": config.KindMovie, "roots": []string{filepath.Dir(mediaPath)},
+			"name": "movies", "kind": config.KindMovie, "roots": []string{filepath.Dir(mediaPath)}, "media_extensions": []string{".mkv"},
 			"templates": map[string]any{"folder": "", "season": "", "file": "${movie.title}"},
 		}},
 	}
@@ -172,11 +171,10 @@ func directCLIFixture(t *testing.T) (root, configPath, mediaPath, nfoPath string
 		t.Fatal(err)
 	}
 	document := map[string]any{
-		"media_extensions":   []string{".mkv"},
 		"companion_suffixes": []string{},
 		"probe":              map[string]any{"refresh": config.RefreshNever, "command": []string{}},
 		"categories": []any{map[string]any{
-			"name": "movies", "kind": config.KindMovie, "roots": []string{root},
+			"name": "movies", "kind": config.KindMovie, "roots": []string{root}, "media_extensions": []string{".mkv"},
 			"templates": map[string]any{"folder": "", "season": "", "file": "${movie.title}"},
 		}},
 	}
