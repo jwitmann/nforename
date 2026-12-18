@@ -27,10 +27,11 @@ The non-negotiable rules are:
    `fileinfo.streamdetails`; unrelated XML, TMM extensions, custom extensions,
    comments, watched state, and identifiers remain intact.
 
-**Current status: Step 1 primitives.** The repository contains the canonical
+**Current status: Step 2 media probing.** The repository contains the canonical
 design, strict JSON configuration loader, CLI help/scaffold, package boundaries,
 local development harness, generic NFO streamdetails editing, NFO-backed field
-and template rendering, and safe cleanup primitives. Probing, discovery, rename
+and template rendering, safe cleanup, an ffprobe-compatible process adapter,
+Kodi stream mapping, cache policies, and worker limiting. Discovery, rename
 planning, and apply are not implemented. Building and testing these primitives
 is not evidence that the product contract is fulfilled.
 
@@ -479,7 +480,7 @@ collision, dry-run, and failure-path tests are mandatory.
 - Canonical docs, Makefile, private VCC Brain, VCC compaction, and local
   dev-framework configuration.
 
-### Step 1 — lossless-enough NFO and rendering primitives (this change)
+### Step 1 — lossless-enough NFO and rendering primitives (committed)
 
 - Generic XML parsing and surgical atomic streamdetails replacement.
 - Field resolver, aliases/indexes, formatter validation, and RE2/generic cleanup.
@@ -487,7 +488,7 @@ collision, dry-run, and failure-path tests are mandatory.
   rendering without duplicated components, numeric/string
   formatting, `$1`/`${name}` replacement, and unsafe component rejection.
 
-### Step 2 — media probing
+### Step 2 — media probing (this change)
 
 - ffprobe-compatible process adapter, timeouts, fake-prober fixtures, and all
   stream mappings.
