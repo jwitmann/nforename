@@ -17,6 +17,9 @@ type Values struct {
 	Documents      map[string]*nfo.Document
 	Media          *nfo.Document
 	ExistingFolder string
+	// FolderValue, when set, is the final cleaned folder basename that the
+	// folder alias resolves to instead of rendering the folder template raw.
+	FolderValue string
 }
 
 type pathSegment struct {
@@ -69,6 +72,25 @@ func RenderFolder(templateText string, values Values) (string, error) {
 	return render(templateText, templateText, values, true)
 }
 
+// UsesFolderAlias reports whether the template references the folder alias in
+// any parser-accepted form, including whitespace-padded expressions.
+func UsesFolderAlias(templateText string) bool {
+	parts, err := parseTemplate(templateText)
+	if err != nil {
+		return false
+	}
+	for _, part := range parts {
+		if part.expression == nil {
+			continue
+		}
+		path := part.expression.path
+		if len(path) == 1 && path[0].name == "folder" && !path[0].indexed && !path[0].attribute {
+			return true
+		}
+	}
+	return false
+}
+
 func render(templateText, folderTemplate string, values Values, inFolder bool) (string, error) {
 	parts, err := parseTemplate(templateText)
 	if err != nil {
@@ -105,6 +127,9 @@ func resolve(path []pathSegment, folderTemplate string, values Values, inFolder 
 		case "folder":
 			if inFolder {
 				return "", fmt.Errorf("recursive folder alias")
+			}
+			if values.FolderValue != "" {
+				return values.FolderValue, nil
 			}
 			return RenderFolder(folderTemplate, values)
 		case "year":

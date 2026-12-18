@@ -352,9 +352,9 @@ ordered array internally, not as an object with duplicate keys:
 
 Computed aliases are:
 
-- `folder`: rendered folder template when nonblank, otherwise the existing
-  title-folder basename; using `folder` inside the folder template is rejected
-  as recursive;
+- `folder`: final folder basename — the rendered folder template after folder
+  cleanup when nonblank, otherwise the existing title-folder basename; using
+  `folder` inside the folder template is rejected as recursive;
 - `year`: `movie.year` or `tvshow.year` as appropriate;
 - `season` and `episode`: current episode NFO's numeric values.
 

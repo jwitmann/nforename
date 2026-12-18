@@ -141,6 +141,34 @@ func TestMovieFolderOnlyRenameUpdatesFolderNamedNFO(t *testing.T) {
 	}
 }
 
+func TestBatchFolderAliasMatchesPreProbeFolderUnderRefreshAlways(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "movie.nfo", `<movie><title>Example</title><fileinfo><streamdetails><video><height>720</height></video></streamdetails></fileinfo></movie>`)
+	writeBatchFile(t, folder, "clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}.${video.height}`, "", `${folder}`)
+	cfg.Probe.Refresh = config.RefreshAlways
+	cache := &probe.Cache{Prober: batchProberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
+		return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", Height: 1080}}}, nil
+	})}
+	planner := Planner{Config: cfg, Cache: cache}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Example.720", "Example.720.mkv")); err != nil {
+		t.Errorf("folder alias desynced from actual folder rename: %v", err)
+	}
+}
+
 func TestBatchRejectsSharedContainerNFOWithoutBlockingValidUnits(t *testing.T) {
 	t.Parallel()
 
@@ -281,6 +309,33 @@ func TestBatchCrossUnitFolderCollisionExcludesOnlyInvolvedUnits(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(library, unchanged)); err != nil {
 			t.Errorf("collision unit %s changed: %v", unchanged, err)
 		}
+	}
+}
+
+func TestBatchSeasonTemplateUsesFinalFolderAlias(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	show := filepath.Join(library, "OldShow")
+	season := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title><year>2020</year></tvshow>`)
+	writeBatchFile(t, season, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, season, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindShow, `${tvshow.title}.(${tvshow.year})`, `${folder}`, "")
+	cfg.Categories[0].Cleanup.Folder.Replace = []config.Replacement{{Pattern: `\.(\(\d{4}\))`, With: ""}}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Season: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(show, "Show")); err != nil {
+		t.Errorf("season template did not use final cleaned folder alias: %v", err)
 	}
 }
 

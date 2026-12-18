@@ -60,6 +60,7 @@ type UnitRequest struct {
 	Documents     map[string]*nfo.Document
 	Association   NFOAssociation
 	FolderNFOBase string
+	FolderValue   string
 }
 
 type mediaUnit struct {
@@ -112,6 +113,7 @@ func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, err
 			Documents:      documents,
 			Media:          request.Document,
 			ExistingFolder: request.TitleFolder,
+			FolderValue:    request.FolderValue,
 		},
 	}
 	return p.planUnit(ctx, unit)
@@ -127,6 +129,20 @@ func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) 
 	refresh, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, unit.nfoPath, p.Config.Probe.Refresh, true)
 	if err != nil {
 		return nil, fmt.Errorf("plan direct media %s: %w", unit.mediaPath, err)
+	}
+	if unit.values.FolderValue == "" && render.UsesFolderAlias(unit.category.Templates.File) && unit.category.Templates.Folder != "" {
+		renderedFolder, err := render.RenderFolder(unit.category.Templates.Folder, unit.values)
+		if err != nil {
+			return nil, fmt.Errorf("render final folder alias for %s: %w", unit.mediaPath, err)
+		}
+		folderCleaner, err := cleanup.New(unit.category.Cleanup.Folder)
+		if err != nil {
+			return nil, fmt.Errorf("configure folder cleanup for %s: %w", unit.mediaPath, err)
+		}
+		unit.values.FolderValue, err = folderCleaner.Clean(renderedFolder)
+		if err != nil {
+			return nil, fmt.Errorf("clean final folder alias for %s: %w", unit.mediaPath, err)
+		}
 	}
 	rendered, err := render.Render(unit.category.Templates.File, unit.category.Templates.Folder, unit.values)
 	if err != nil {

@@ -453,6 +453,17 @@ func renderSeason(unit *candidate) (string, error) {
 		return "", err
 	}
 	values := render.Values{Documents: unit.documents, Media: unit.document, ExistingFolder: filepath.Base(unit.titlePath)}
+	if render.UsesFolderAlias(unit.category.Templates.Season) {
+		folderValue := unit.folderName
+		if folderValue == "" && unit.category.Templates.Folder != "" {
+			var err error
+			folderValue, err = renderFolder(unit)
+			if err != nil {
+				return "", err
+			}
+		}
+		values.FolderValue = folderValue
+	}
 	name, err := render.Render(unit.category.Templates.Season, unit.category.Templates.Folder, values)
 	if err != nil {
 		return "", err
@@ -499,13 +510,17 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 			category.Templates.File = ""
 		}
 		folderBase := ""
-		if selection.Folder && unit.folderName != "" && unit.folderName != filepath.Base(unit.titlePath) {
-			folderBase = unit.folderName
+		folderValue := ""
+		if selection.Folder && unit.folderName != "" {
+			folderValue = unit.folderName
+			if unit.folderName != filepath.Base(unit.titlePath) {
+				folderBase = unit.folderName
+			}
 		}
 		plan, err := (&direct.Planner{Config: p.Config, Cache: p.Cache}).PlanUnit(ctx, direct.UnitRequest{
 			Category: category, MediaPath: unit.mediaPath, NFOPath: unit.nfoPath,
 			TitleFolder: filepath.Base(unit.titlePath), Document: unit.document, Documents: unit.documents,
-			Association: unit.association, FolderNFOBase: folderBase,
+			Association: unit.association, FolderNFOBase: folderBase, FolderValue: folderValue,
 		})
 		if err != nil {
 			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})

@@ -54,6 +54,27 @@ func TestMoviePlanApplyRenamesMediaSidecarAndConfiguredCompanions(t *testing.T) 
 	}
 }
 
+func TestFolderAliasUsesCleanedFinalFolderName(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeDirectFile(t, root, "Old.nfo", `<movie><title>Example</title><year>2025</year><fileinfo><streamdetails><video><height>1080</height></video></streamdetails></fileinfo></movie>`)
+	writeDirectFile(t, root, "Old.mkv", "media")
+	cfg := directConfig(root, config.KindMovie, `${movie.title}.(${movie.year})`, `${ folder }.${video.height}`)
+	cfg.Categories[0].Cleanup.Folder.Replace = []config.Replacement{{Pattern: `\.(\(\d{4}\))`, With: ""}}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), filepath.Join(root, "Old"))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Example.1080.mkv")); err != nil {
+		t.Errorf("folder alias did not use cleaned final folder name: %v", err)
+	}
+}
+
 func TestEpisodePlanUsesShowAndEpisodeContextsWithoutWritingShowNFO(t *testing.T) {
 	t.Parallel()
 
