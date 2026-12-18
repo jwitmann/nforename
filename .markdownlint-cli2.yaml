@@ -1,0 +1,15 @@
+# markdownlint-cli2 configuration
+config:
+  default: true
+  MD013: false
+  MD060: false
+  MD055: false
+  MD051: false
+  MD033: false
+  MD005: false
+  MD007: false
+  MD001: false
+  MD036: false
+  MD040: false
+  MD024:
+    siblings_only: true

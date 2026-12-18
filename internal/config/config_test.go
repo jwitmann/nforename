@@ -1,0 +1,147 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestExampleConfigLoads(t *testing.T) {
+	cfg, err := Load("../../config/config.json.example")
+	if err != nil {
+		t.Fatalf("Load example: %v", err)
+	}
+	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
+		t.Errorf("example batch = %+v, want all operations", cfg.Batch)
+	}
+	if len(cfg.Categories) != 3 {
+		t.Fatalf("example categories = %d, want 3", len(cfg.Categories))
+	}
+	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindShow || cfg.Categories[2].Kind != KindShow {
+		t.Errorf("example kinds = %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind)
+	}
+	if cfg.Categories[0].Templates.File != "${folder}.${video.height}.${video.codec}.${audio.codec}" {
+		t.Errorf("movie file naming pattern = %q, want folder alias without a duplicated year", cfg.Categories[0].Templates.File)
+	}
+	movieRules := cfg.Categories[0].Cleanup.File.Replace
+	if len(movieRules) != 2 || movieRules[0].Pattern != `\.\(\d{4}\)` || movieRules[0].With != "" {
+		t.Errorf("movie RE2 rules = %+v, want year removal then separator replacement", movieRules)
+	}
+	if cfg.Probe.Refresh != RefreshMissing || cfg.Probe.TimeoutSeconds != 60 || cfg.Probe.Workers != 2 {
+		t.Errorf("example probe = %+v", cfg.Probe)
+	}
+}
+
+func TestLoadMissingFileUsesNeutralDefaultsWithoutWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load missing: %v", err)
+	}
+	if len(cfg.Categories) != 0 || len(cfg.MediaExtensions) != 0 {
+		t.Errorf("missing config has active library settings: %+v", cfg)
+	}
+	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
+		t.Errorf("default batch = %+v, want all operations", cfg.Batch)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("Load created a missing config; stat error = %v", err)
+	}
+}
+
+func TestLoadRejectsInvalidJSONDocuments(t *testing.T) {
+	tests := map[string]string{
+		"malformed":             `{not json`,
+		"unknown":               `{"unknown": true}`,
+		"trailing":              `{}` + `{}`,
+		"null":                  `null`,
+		"case variant":          `{"PROBE":{"REFRESH":"never","COMMAND":[]}}`,
+		"nested null":           `{"probe":{"timeout_seconds":null}}`,
+		"duplicate case bypass": `{"batch":{"FOLDER":false},"batch":{}}`,
+		"duplicate null bypass": `{"probe":{"timeout_seconds":null,"timeout_seconds":60}}`,
+		"exact duplicate":       `{"batch":{"folder":false,"folder":true}}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := writeConfig(t, body)
+			if _, err := Load(path); err == nil {
+				t.Fatalf("Load(%s) succeeded, want error", body)
+			}
+		})
+	}
+}
+
+func TestLoadDefaultsSurviveOmittedFields(t *testing.T) {
+	cfg, err := Load(writeConfig(t, `{"probe":{"refresh":"never","command":[]}}`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Probe.Refresh != RefreshNever || len(cfg.Probe.Command) != 0 {
+		t.Errorf("probe override = %+v", cfg.Probe)
+	}
+	if cfg.Probe.TimeoutSeconds != 60 || cfg.Probe.Workers != 2 {
+		t.Errorf("omitted probe defaults were not retained: %+v", cfg.Probe)
+	}
+}
+
+func TestDefaultConfigReturnsIndependentSlices(t *testing.T) {
+	first := DefaultConfig()
+	first.Probe.Command[0] = "changed"
+	second := DefaultConfig()
+	if second.Probe.Command[0] != "ffprobe" {
+		t.Errorf("default probe command mutated through another config: %v", second.Probe.Command)
+	}
+}
+
+func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr string
+	}{
+		{name: "bad extension", mutate: func(c *Config) { c.MediaExtensions = []string{"mkv"} }, wantErr: "media_extensions"},
+		{name: "duplicate extension", mutate: func(c *Config) { c.MediaExtensions = []string{".mkv", ".MKV"} }, wantErr: "duplicate"},
+		{name: "bad timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 0 }, wantErr: "timeout_seconds"},
+		{name: "bad workers", mutate: func(c *Config) { c.Probe.Workers = 0 }, wantErr: "workers"},
+		{name: "bad refresh", mutate: func(c *Config) { c.Probe.Refresh = "sometimes" }, wantErr: "probe.refresh"},
+		{name: "missing prober", mutate: func(c *Config) { c.Probe.Command = nil }, wantErr: "probe.command"},
+		{name: "unnamed category", mutate: func(c *Config) { c.Categories = []Category{{Kind: KindMovie}} }, wantErr: "name"},
+		{name: "bad kind", mutate: func(c *Config) { c.Categories = []Category{{Name: "x", Kind: "unknown"}} }, wantErr: "unsupported kind"},
+		{name: "relative root", mutate: func(c *Config) { c.Categories = []Category{{Name: "x", Kind: KindMovie, Roots: []string{"relative"}}} }, wantErr: "absolute"},
+		{name: "cross-category duplicate root", mutate: func(c *Config) {
+			c.Categories = []Category{
+				{Name: "movies", Kind: KindMovie, Roots: []string{"/mnt/media"}},
+				{Name: "tv", Kind: KindShow, Roots: []string{"/mnt/a/../media"}},
+			}
+		}, wantErr: "duplicate root"},
+		{name: "movie season", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMovie, Templates: Templates{Season: "Season ${season}"}}}
+		}, wantErr: "season template"},
+		{name: "invalid RE2", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMovie, Cleanup: Cleanup{File: CleanupRules{Replace: []Replacement{{Pattern: "("}}}}}}
+		}, wantErr: "replace[0]"},
+		{name: "empty RE2", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMovie, Cleanup: Cleanup{Folder: CleanupRules{Replace: []Replacement{{Pattern: ""}}}}}}
+		}, wantErr: "must not be empty"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			test.mutate(cfg)
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("Validate error = %v, want containing %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

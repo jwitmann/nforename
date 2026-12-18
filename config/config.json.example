@@ -1,0 +1,72 @@
+{
+  "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".mp3"],
+  "companion_suffixes": [".srt", ".ass", ".ssa", ".sub", ".idx", "-poster.jpg", "-fanart.jpg", "-thumb.jpg"],
+  "batch": {
+    "folder": true,
+    "season": true,
+    "file": true
+  },
+  "probe": {
+    "command": ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"],
+    "refresh": "missing",
+    "timeout_seconds": 60,
+    "workers": 2
+  },
+  "categories": [
+    {
+      "name": "movies",
+      "kind": "movie",
+      "roots": ["/mnt/e/movies", "/mnt/e/archive/MOVIES"],
+      "templates": {
+        "folder": "${movie.title}.${movie.year}",
+        "season": "",
+        "file": "${folder}.${video.height}.${video.codec}.${audio.codec}"
+      },
+      "cleanup": {
+        "folder": {
+          "replace": [{"pattern": "[ _,]", "with": "."}],
+          "space_replacement": "",
+          "colon_replacement": "-",
+          "ascii_folding": false
+        },
+        "season": {"replace": [], "space_replacement": "", "colon_replacement": "", "ascii_folding": false},
+        "file": {
+          "replace": [{"pattern": "\\.\\(\\d{4}\\)", "with": ""}, {"pattern": "[ _,]", "with": "."}],
+          "space_replacement": "",
+          "colon_replacement": "-",
+          "ascii_folding": false
+        }
+      }
+    },
+    {
+      "name": "tv",
+      "kind": "show",
+      "roots": ["/mnt/e/tvrip", "/mnt/e/archive/TV"],
+      "templates": {
+        "folder": "${tvshow.title}.${tvshow.year}",
+        "season": "S${season, \"%02d\"}",
+        "file": "${folder}.S${season, \"%02d\"}.E${episode, \"%02d\"}.${video.height}.${video.codec}.${audio.codec}"
+      },
+      "cleanup": {
+        "folder": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
+        "season": {"replace": [], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
+        "file": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false}
+      }
+    },
+    {
+      "name": "anime",
+      "kind": "show",
+      "roots": ["/mnt/e/anime", "/mnt/e/archive/ANIME"],
+      "templates": {
+        "folder": "${tvshow.title}.${tvshow.year}",
+        "season": "S${season, \"%02d\"}",
+        "file": "${folder}.S${season, \"%02d\"}.E${episode, \"%02d\"}.${video.height}.${video.codec}.${audio.codec}"
+      },
+      "cleanup": {
+        "folder": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
+        "season": {"replace": [], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
+        "file": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false}
+      }
+    }
+  ]
+}

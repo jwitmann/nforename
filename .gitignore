@@ -1,0 +1,38 @@
+# Build artifacts
+/bin/
+/rename-tool
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go / Node tooling
+/vendor/
+/node_modules/
+
+# Runtime config — only the example is committed
+/config/config.json
+/.env*
+
+# IDE / OS / logs
+/.idea/
+/.vscode/
+**/*.swp
+**/*.swo
+**/*~
+**/.DS_Store
+**/Thumbs.db
+**/*.log
+/tmp/
+
+# Project-local agent harness and private memory
+/opencode.json
+/opencode.jsonc
+/.opencode/
+/.dev-framework/
+/.dev-framework.yml
+/.opencode-dev-framework.yml
+/.dsh/
+/.vcc-brain/
