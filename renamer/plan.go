@@ -38,6 +38,14 @@ const (
 	DiagnosticError DiagnosticKind = "error"
 )
 
+// Selection chooses batch operation levels. The zero value means "use the
+// configured batch defaults" at the CLI/facade layer.
+type Selection struct {
+	Folder bool
+	Season bool
+	File   bool
+}
+
 // Diagnostic reports one isolated path without exposing NFO contents.
 type Diagnostic struct {
 	Kind    DiagnosticKind

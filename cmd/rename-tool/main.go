@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"rename-tool/internal/batch"
 	"rename-tool/internal/config"
@@ -118,7 +117,7 @@ func loadExecutionConfig(path string, stderr io.Writer) (*config.Config, *probe.
 	if err != nil {
 		return nil, nil, usageError(stderr, err)
 	}
-	cache, err := configuredProbeCache(cfg)
+	cache, err := probe.NewConfiguredCache(cfg, nil)
 	if err != nil {
 		return nil, nil, usageError(stderr, err)
 	}
@@ -160,21 +159,6 @@ func writeDiagnostics(writer io.Writer, diagnostics []renamer.Diagnostic) (bool,
 		}
 	}
 	return hasErrors, nil
-}
-
-func configuredProbeCache(cfg *config.Config) (*probe.Cache, error) {
-	if cfg.Probe.Refresh == config.RefreshNever {
-		return &probe.Cache{}, nil
-	}
-	command, err := probe.NewCommand(cfg.Probe.Command, time.Duration(cfg.Probe.TimeoutSeconds)*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	limiter, err := probe.NewLimiter(command, cfg.Probe.Workers)
-	if err != nil {
-		return nil, err
-	}
-	return &probe.Cache{Prober: limiter}, nil
 }
 
 func writeOperations(writer io.Writer, operations []renamer.Operation, dryRun bool) error {

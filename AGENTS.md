@@ -115,6 +115,8 @@ Commit locally after completed work. Never push without an explicit request.
 
 ```text
 rename-tool/
+├── library.go                # Public renametool facade: Planner/PlanDirect/PlanBatch/Apply
+├── library_test.go           # Direct/batch library end-to-end tests
 ├── cmd/rename-tool/          # Thin direct/batch CLI and tests
 ├── renamer/                  # Public prober, plan/apply, diagnostic contracts
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests

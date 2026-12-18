@@ -22,11 +22,7 @@ import (
 )
 
 // Selection chooses independent batch operation levels.
-type Selection struct {
-	Folder bool
-	Season bool
-	File   bool
-}
+type Selection = renamer.Selection
 
 // Planner discovers and plans configured movie/show/music-video roots without writing.
 type Planner struct {

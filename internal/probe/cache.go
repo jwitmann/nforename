@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"rename-tool/internal/config"
 	"rename-tool/internal/nfo"
@@ -16,6 +17,34 @@ type RefreshResult struct {
 	Probed  bool
 	Changed bool
 	Pending bool
+}
+
+// NewConfiguredCache builds a Cache from configuration. A supplied prober is
+// wrapped in the configured worker limiter; otherwise the configured command
+// is. RefreshNever with no prober yields an empty cache that never probes.
+func NewConfiguredCache(cfg *config.Config, prober renamer.Prober) (*Cache, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("configure probe cache: missing configuration")
+	}
+	if prober != nil {
+		limiter, err := NewLimiter(prober, cfg.Probe.Workers)
+		if err != nil {
+			return nil, err
+		}
+		return &Cache{Prober: limiter}, nil
+	}
+	if cfg.Probe.Refresh == config.RefreshNever {
+		return &Cache{}, nil
+	}
+	command, err := NewCommand(cfg.Probe.Command, time.Duration(cfg.Probe.TimeoutSeconds)*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	limiter, err := NewLimiter(command, cfg.Probe.Workers)
+	if err != nil {
+		return nil, err
+	}
+	return &Cache{Prober: limiter}, nil
 }
 
 // Cache applies probe refresh policy to NFO documents. Probing runs outside

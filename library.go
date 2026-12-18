@@ -1,0 +1,114 @@
+// Package renametool is the public library facade over rename-tool's
+// internal direct and batch planners. Planning never writes; call Apply on
+// the returned Plan to execute it (the CLI's --dry-run is Plan without Apply).
+package renametool
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"sync/atomic"
+
+	"rename-tool/internal/batch"
+	"rename-tool/internal/config"
+	"rename-tool/internal/direct"
+	"rename-tool/internal/probe"
+	"rename-tool/renamer"
+)
+
+// Planner plans direct and batch renames from one loaded configuration.
+type Planner struct {
+	config *config.Config
+	cache  *probe.Cache
+}
+
+// Selection chooses batch operation levels; it is the public contract type
+// from renamer. The zero value means "use the configured batch defaults",
+// matching the CLI with no operation flags.
+type Selection = renamer.Selection
+
+// Plan is a planned direct or combined batch operation set. Operations are
+// final user-visible actions; Apply executes them in planner order.
+type Plan struct {
+	Operations []renamer.Operation
+
+	apply   func() (renamer.ApplyResult, error)
+	applied atomic.Bool
+}
+
+// Apply executes the plan once and reports completed operations. A Plan is
+// single-use; a second Apply returns an error.
+func (p *Plan) Apply() (renamer.ApplyResult, error) {
+	if p == nil || p.apply == nil {
+		return renamer.ApplyResult{}, fmt.Errorf("uninitialized plan")
+	}
+	if !p.applied.CompareAndSwap(false, true) {
+		return renamer.ApplyResult{}, fmt.Errorf("plan already applied")
+	}
+	return p.apply()
+}
+
+// NewPlanner loads configuration from configPath (empty means the default
+// path). A nil prober builds the configured ffprobe command unless probe
+// refresh is never, in which case no prober is built; a non-nil prober is
+// wrapped in the configured worker limiter. A typed-nil prober is rejected.
+func NewPlanner(configPath string, prober renamer.Prober) (*Planner, error) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return nil, err
+	}
+	if prober != nil && isNilValue(prober) {
+		return nil, fmt.Errorf("prober must not be a typed nil; pass nil for the configured ffprobe command")
+	}
+	cache, err := probe.NewConfiguredCache(cfg, prober)
+	if err != nil {
+		return nil, err
+	}
+	return &Planner{config: cfg, cache: cache}, nil
+}
+
+// PlanDirect plans one exact NFO/media/basename input without writing.
+func (p *Planner) PlanDirect(ctx context.Context, input string) (*Plan, error) {
+	if p == nil || p.config == nil {
+		return nil, fmt.Errorf("uninitialized planner")
+	}
+	planned, err := (&direct.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	return wrapPlan(planned), nil
+}
+
+// PlanBatch plans configured roots without writing. An empty root scans all
+// configured category roots; a non-empty root must belong to one category. A
+// zero Selection uses the configured batch defaults.
+func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.config == nil {
+		return nil, nil, fmt.Errorf("uninitialized planner")
+	}
+	if selection == (Selection{}) {
+		selection = Selection{Folder: p.config.Batch.Folder, Season: p.config.Batch.Season, File: p.config.Batch.File}
+	}
+	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, root, batch.Selection(selection))
+	if err != nil {
+		return nil, nil, err
+	}
+	return wrapPlan(planned.UnitPlan), planned.Diagnostics, nil
+}
+
+func wrapPlan(planned *direct.Plan) *Plan {
+	if planned == nil {
+		return nil
+	}
+	return &Plan{Operations: append([]renamer.Operation(nil), planned.Core.Operations...), apply: planned.Apply}
+}
+
+func isNilValue(value any) bool {
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
+}

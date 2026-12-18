@@ -1,6 +1,6 @@
 # rename-tool
 
-`rename-tool` is a standalone Go CLI and planned importable library that renames
+`rename-tool` is a standalone Go CLI and importable Go library that renames
 media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
@@ -59,6 +59,21 @@ With no batch operation flags, `batch` config selects folder/season/file. Any
 explicit operation flags override that selection. In batch mode `--file` is a
 boolean operation selector and the optional root is positional; without
 `--batch`, `--file` takes the direct input path.
+
+## Library usage
+
+The root `renametool` package wraps the internal planners. Planning writes
+nothing; call `Apply` to execute (skip it for a dry run):
+
+```go
+planner, err := renametool.NewPlanner("config/config.json", nil)
+plan, err := planner.PlanDirect(ctx, "/path/to/movie.mkv")
+result, err := plan.Apply()
+```
+
+Pass a custom `renamer.Prober` instead of `nil` to supply probing yourself;
+otherwise the configured ffprobe command is used (unless probe refresh is
+`never`, in which case no prober is built).
 
 ## Configuration
 

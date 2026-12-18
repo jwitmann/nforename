@@ -31,6 +31,8 @@ The non-negotiable rules are:
 direct and configured batch movie/show workflows, movie/show folder operations,
 and file-focused music-video renaming with exact sidecars and companions.
 Category-owned extensions, probing, collision isolation, and dry-run are shared.
+The root `renametool` package exposes that surface to library callers as
+`Planner.PlanDirect`/`PlanBatch` returning an applyable `Plan`.
 Standalone audio is out of scope; audio streams inside video media remain
 supported. Full revised-scope acceptance still requires final verification and
 read-only smoke evidence.
@@ -63,13 +65,16 @@ Kodi-compatible, not a replacement private database.
 
 ## 3. Architecture
 
-The CLI is a thin argument/config/output adapter over an importable `renamer`
-package. The public core will expose request, plan, diagnostic, prober, and
-apply contracts. Implementation helpers remain separated by concern:
+The CLI is a thin argument/config/output adapter, and the root `renametool`
+package is the library composition facade. Both sit over the leaf public
+contracts in `renamer` (plan, selection, diagnostic, prober, and apply-result
+types) and the internal planners. Implementation helpers remain separated by
+concern:
 
 | Area | Responsibility |
 |---|---|
-| `renamer` | Public request/plan/apply API and media-unit model |
+| `renamer` | Leaf public plan/selection/diagnostic/prober contracts |
+| root `renametool` facade | Library `Planner` composition over internal planners |
 | `internal/config` | Strict JSON loading and structural validation |
 | NFO XML helper | Generic XML tree read and surgical streamdetails update |
 | Discovery helper | Config-root, title, season, media, and NFO association |
