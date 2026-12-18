@@ -28,7 +28,7 @@ type Selection struct {
 	File   bool
 }
 
-// Planner discovers and plans configured movie/show roots without writing.
+// Planner discovers and plans configured movie/show/music-video roots without writing.
 type Planner struct {
 	Config *config.Config
 	Cache  *probe.Cache
@@ -139,7 +139,7 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, erro
 	}
 	var roots []scanRoot
 	for _, category := range p.Config.Categories {
-		if !categoryActive(category, selection) || (category.Kind != config.KindMovie && category.Kind != config.KindShow) {
+		if !categoryActive(category, selection) || !supportedKind(category.Kind) {
 			continue
 		}
 		for _, root := range category.Roots {
@@ -150,6 +150,10 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, erro
 		}
 	}
 	return roots, nil
+}
+
+func supportedKind(kind config.Kind) bool {
+	return kind == config.KindMovie || kind == config.KindShow || kind == config.KindMusicVideo
 }
 
 func categoryActive(category config.Category, selection Selection) bool {
@@ -218,6 +222,9 @@ func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[strin
 	switch root.category.Kind {
 	case config.KindMovie:
 		unit.nfoPath, unit.association, err = movieNFO(mediaPath)
+		unit.titlePath = filepath.Dir(mediaPath)
+	case config.KindMusicVideo:
+		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
 		unit.titlePath = filepath.Dir(mediaPath)
 	case config.KindShow:
 		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
@@ -311,6 +318,7 @@ func sortedFallbackKeys(groups map[string][]int) []string {
 
 func validRoot(unit *candidate, document *nfo.Document) bool {
 	return (unit.category.Kind == config.KindMovie && document.Root().Name.Local == "movie") ||
+		(unit.category.Kind == config.KindMusicVideo && document.Root().Name.Local == "musicvideo") ||
 		(unit.category.Kind == config.KindShow && document.Root().Name.Local == "episodedetails")
 }
 
@@ -359,7 +367,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 	invalidGroups := make(map[string]bool)
 	invalid := make(map[int]bool)
 	for _, unit := range candidates {
-		if unit.category.Templates.Folder == "" {
+		if unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
 			continue
 		}
 		name, err := renderFolder(unit)

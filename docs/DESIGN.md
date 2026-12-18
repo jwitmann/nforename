@@ -27,14 +27,12 @@ The non-negotiable rules are:
    `fileinfo.streamdetails`; unrelated XML, TMM extensions, custom extensions,
    comments, watched state, and identifiers remain intact.
 
-**Current status: Step 4 batch and folder workflows.** The repository contains
-the canonical design, strict JSON configuration loader, NFO/render/cleanup and
-probing primitives, public plan/apply/diagnostic contracts, and direct plus
-configured batch movie/show CLI workflows. Batch supports operation overrides,
-overlap deduplication, invalid/colliding unit isolation, existing season-folder
-renames, and title-folder renames. Music-video/audio workflows and release
-hardening remain. Building and testing Step 4 is not evidence that full product
-acceptance is fulfilled.
+**Current status: Step 5 music-video file workflow.** The repository supports
+direct and configured batch movie/show workflows, movie/show folder operations,
+and file-focused music-video renaming with exact sidecars and companions.
+Category-owned extensions, probing, collision isolation, and dry-run are shared.
+Standalone audio remains unimplemented, and full revised-scope acceptance still
+requires final verification and read-only smoke evidence.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -241,6 +239,19 @@ Zero or multiple media matches are errors. A direct `tvshow.nfo` has no
 same-basename media and is rejected with guidance to use `--batch` on the show
 root. Direct mode performs the file operation (plus mandatory/configured
 companions); folder/season renaming is a batch operation.
+
+### 5.5 Music videos
+
+Music videos use an exact same-basename `<musicvideo>` NFO in direct and batch
+modes. Each NFO has exactly one associated media file; there is no container-NFO
+fallback or filename-based identity inference. The sidecar and configured
+companions follow the media basename. Generic `musicvideo` fields and the normal
+probe/streamdetails pipeline are supported.
+
+The initial MV workflow renames files and companions only. Folder and season
+operations are unsupported; their category templates must be blank. Existing
+parent directories, including decade and release folders, are never renamed by
+the MV workflow.
 
 ## 6. ffprobe and the NFO stream-details cache
 
@@ -507,23 +518,24 @@ collision, dry-run, and failure-path tests are mandatory.
 - NFO/media/basename resolution and movie/episode file rename planning/apply.
 - Mandatory NFO and configured companion handling, collision/swap/case tests.
 
-### Step 4 — batch and folder workflows (this change)
+### Step 4 — batch and folder workflows (committed)
 
 - Config-root discovery, operation overrides, blank-template behavior,
   title-folder and existing-season-folder renaming.
 - Missing/ambiguous NFO isolation, overlapping roots, cross-unit collisions,
   changed-since-read protection, and dry-run equivalence.
 
-### Step 5 — additional kinds and release hardening
+### Step 5 — music video and release hardening (this change)
 
-- Music-video/audio NFO fixtures with no Kodi/old-PHP database dependency.
+- Music-video NFO fixtures with no Kodi/old-PHP database dependency.
 - Full `make test` race pass, `make check`, Markdown lint, peer review, and
   read-only dry-run smoke tests against explicitly selected sample subtrees.
 
 ### Product acceptance
 
-The contract is fulfilled only when direct and batch movie, TV, and anime
-workflows pass end-to-end tests; blank templates and CLI selections match §9;
+The contract is fulfilled only when direct and batch movie, TV, anime, and
+music-video file workflows pass end-to-end tests; blank templates and CLI
+selections match §9;
 NFO-only/no-guess behavior is proven; probe results round-trip into preserved
 Kodi NFO; companions remain associated; dry-run writes nothing; apply performs
 exactly the validated plan; and the full verification/review matrix passes.

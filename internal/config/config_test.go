@@ -156,6 +156,12 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{name: "movie season", mutate: func(c *Config) {
 			c.Categories = []Category{{Name: "x", Kind: KindMovie, Templates: Templates{Season: "Season ${season}"}}}
 		}, wantErr: "season template"},
+		{name: "music video folder", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMusicVideo, Templates: Templates{Folder: "${musicvideo.artist[0]}"}}}
+		}, wantErr: "folder template"},
+		{name: "music video season", mutate: func(c *Config) {
+			c.Categories = []Category{{Name: "x", Kind: KindMusicVideo, Templates: Templates{Season: "S${season}"}}}
+		}, wantErr: "season template"},
 		{name: "invalid RE2", mutate: func(c *Config) {
 			c.Categories = []Category{{Name: "x", Kind: KindMovie, Cleanup: Cleanup{File: CleanupRules{Replace: []Replacement{{Pattern: "("}}}}}}
 		}, wantErr: "replace[0]"},

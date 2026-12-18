@@ -28,15 +28,15 @@ func TestRenderGenericPathsIndexesAndAttributes(t *testing.T) {
 	}
 }
 
-func TestRenderSupportsPreservedAudioRoot(t *testing.T) {
+func TestRenderSupportsMusicVideoRoot(t *testing.T) {
 	t.Parallel()
 
-	media := mustDocument(t, `<song><title>Synthetic audio</title></song>`)
-	got, err := Render(`${song.title}`, "", Values{Media: media})
+	media := mustDocument(t, `<musicvideo><title>Synthetic video</title></musicvideo>`)
+	got, err := Render(`${musicvideo.title}`, "", Values{Media: media})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if got != "Synthetic audio" {
+	if got != "Synthetic video" {
 		t.Errorf("Render = %q", got)
 	}
 }

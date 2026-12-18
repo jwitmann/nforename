@@ -5,13 +5,12 @@ media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
 
-> **Status: Step 4 batch and folder workflows.** The CLI supports direct and
-> configured batch movie/show renaming, operation overrides, dry-run, probe-cache
-> updates, companions, existing season-folder renames, and title-folder renames.
-> Invalid or colliding units are isolated while unrelated valid units proceed.
-> Music-video/audio workflows and final release hardening remain for Step 5. See
-> [docs/DESIGN.md](docs/DESIGN.md) for the full contract and implementation
-> phases.
+> **Status: Step 5 music-video file workflow.** The CLI supports direct and
+> configured batch movie/show renaming, movie/show folder operations, and exact
+> sidecar-based music-video file/companion renaming. Category extensions,
+> probing, dry-run, and collision isolation are shared. Standalone audio remains
+> unimplemented. See [docs/DESIGN.md](docs/DESIGN.md) for the full contract and
+> implementation phases.
 
 ## Settled behavior
 
@@ -30,8 +29,9 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
   indexes, and printf-like formatting such as `%02d` and `%.32s`.
 - **Go RE2 cleanup.** Ordered replacements support `$1`, `$2`, `${name}`, and
   `$$`, plus optional space, colon, and ASCII-folding passes.
-- **Companions stay together.** Movie/episode NFOs follow media; additional
-  subtitle/artwork suffixes are configurable. Nothing is deleted as cleanup.
+- **Companions stay together.** Movie/episode/music-video NFOs follow media;
+  additional subtitle/artwork suffixes are configurable. Nothing is deleted as
+  cleanup.
 - **Plan safety.** Missing fields, ambiguity, unsafe path components, source
   changes, and collisions produce errors rather than overwrites or guesses.
 
@@ -69,8 +69,9 @@ cp config/config.json.example config/config.json
 
 The example declares movies, TV, and anime with their actual example roots and
 separate templates. Each category owns its `media_extensions` allowlist; there
-is no shared top-level extension list. Audio and music-video categories use the
-same NFO-only architecture and can be added without a Kodi music database.
+is no shared top-level extension list. Music-video categories support exact
+sidecar-based file/companion renaming without a Kodi music database. Standalone
+audio is not implemented.
 
 A typical show filename template is:
 

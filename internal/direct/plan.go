@@ -38,7 +38,7 @@ type Plan struct {
 	titles      *renamePlan
 }
 
-// NFOAssociation determines how a movie NFO behaves during file/folder renames.
+// NFOAssociation determines how an associated media NFO behaves during file/folder renames.
 type NFOAssociation int
 
 const (
@@ -196,12 +196,16 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 		},
 	}
 	switch category.Kind {
-	case config.KindMovie:
-		if document.Root().Name.Local != "movie" {
-			return nil, fmt.Errorf("direct movie NFO %s has root %q", nfoPath, document.Root().Name.Local)
+	case config.KindMovie, config.KindMusicVideo:
+		expectedRoot := "movie"
+		if category.Kind == config.KindMusicVideo {
+			expectedRoot = "musicvideo"
+		}
+		if document.Root().Name.Local != expectedRoot {
+			return nil, fmt.Errorf("direct %s NFO %s has root %q", category.Kind, nfoPath, document.Root().Name.Local)
 		}
 		unit.titleFolder = filepath.Base(filepath.Dir(mediaPath))
-		unit.values.Documents["movie"] = document
+		unit.values.Documents[expectedRoot] = document
 	case config.KindShow:
 		if document.Root().Name.Local != "episodedetails" {
 			return nil, fmt.Errorf("direct episode NFO %s has root %q", nfoPath, document.Root().Name.Local)

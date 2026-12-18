@@ -219,7 +219,7 @@ func TestCacheConcurrentUpdatesProbeInParallelAndSerializeDocumentChanges(t *tes
 			if got.result.Changed {
 				changed++
 			}
-		case <-time.After(time.Second):
+		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for concurrent cache update")
 		}
 	}

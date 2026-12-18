@@ -3,12 +3,12 @@
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
 
-Status: **Step 4 batch and folder workflows**. The CLI supports direct and
-configured batch movie/show workflows, operation overrides, dry-run, companions,
-existing season-folder renames, and title-folder renames. Planning isolates
-invalid and colliding units and apply preserves source safety. Music-video/audio
-workflows and release hardening remain for Step 5. Do not claim full product
-acceptance until those workflows and the acceptance matrix pass.
+Status: **Step 5 music-video file workflow**. The CLI supports direct and
+configured batch movie/show workflows, movie/show folder operations, and exact
+sidecar-based music-video file/companion renaming. Category extensions, probing,
+dry-run, and collision isolation are shared. Standalone audio is unimplemented.
+Do not claim full revised-scope acceptance until final verification and smoke
+checks pass.
 
 ---
 

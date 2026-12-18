@@ -11,8 +11,8 @@ import (
 )
 
 // Values supplies the NFO documents available to a template. Documents is keyed
-// by root context (movie, tvshow, episodedetails, musicvideo, or a preserved
-// audio root). Media identifies the current NFO for stream shortcuts.
+// by root context (movie, tvshow, episodedetails, or musicvideo). Media
+// identifies the current NFO for stream shortcuts.
 type Values struct {
 	Documents      map[string]*nfo.Document
 	Media          *nfo.Document

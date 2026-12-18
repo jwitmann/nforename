@@ -291,6 +291,9 @@ func (c *Config) Validate() error {
 			if category.Templates.Season != "" {
 				return fmt.Errorf("category %q: season template requires kind %q", category.Name, KindShow)
 			}
+			if category.Kind == KindMusicVideo && category.Templates.Folder != "" {
+				return fmt.Errorf("category %q: folder template is unsupported for kind %q", category.Name, KindMusicVideo)
+			}
 		case KindShow:
 		default:
 			return fmt.Errorf("category %q has unsupported kind %q", category.Name, category.Kind)
