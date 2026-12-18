@@ -27,14 +27,14 @@ The non-negotiable rules are:
    `fileinfo.streamdetails`; unrelated XML, TMM extensions, custom extensions,
    comments, watched state, and identifiers remain intact.
 
-**Current status: Step 3 direct file workflow.** The repository contains the
-canonical design, strict JSON configuration loader, NFO/render/cleanup and
-probing primitives, public plan/apply data contracts, and a direct CLI for exact
-movie/episode NFO/media/basename inputs. Direct plans include probe-cache
-updates, mandatory NFO sidecars, configured companions, and collision-safe
-renames. Batch discovery and folder/season workflows are not implemented.
-Building and testing Step 3 is not evidence that the product contract is
-fulfilled.
+**Current status: Step 4 batch and folder workflows.** The repository contains
+the canonical design, strict JSON configuration loader, NFO/render/cleanup and
+probing primitives, public plan/apply/diagnostic contracts, and direct plus
+configured batch movie/show CLI workflows. Batch supports operation overrides,
+overlap deduplication, invalid/colliding unit isolation, existing season-folder
+renames, and title-folder renames. Music-video/audio workflows and release
+hardening remain. Building and testing Step 4 is not evidence that full product
+acceptance is fulfilled.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -495,12 +495,12 @@ collision, dry-run, and failure-path tests are mandatory.
   stream mappings.
 - `missing`/`always`/`never` behavior and dry-run NFO no-write proof.
 
-### Step 3 — direct file workflow (this change)
+### Step 3 — direct file workflow (committed)
 
 - NFO/media/basename resolution and movie/episode file rename planning/apply.
 - Mandatory NFO and configured companion handling, collision/swap/case tests.
 
-### Step 4 — batch and folder workflows
+### Step 4 — batch and folder workflows (this change)
 
 - Config-root discovery, operation overrides, blank-template behavior,
   title-folder and existing-season-folder renaming.

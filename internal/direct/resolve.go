@@ -34,12 +34,12 @@ func resolveInput(input string, extensions []string) (mediaPath, nfoPath string,
 			return "", "", err
 		}
 		return mediaPath, nfoPath, nil
-	case isMediaExtension(extension, extensions):
+	case IsMediaExtension(extension, extensions):
 		mediaPath = absolute
 		if _, err := fsstate.RegularFile(mediaPath); err != nil {
 			return "", "", fmt.Errorf("resolve direct media: %w", err)
 		}
-		nfoPath = sameBasenameNFO(mediaPath)
+		nfoPath = SameBasenameNFO(mediaPath)
 		if _, err := fsstate.RegularFile(nfoPath); err != nil {
 			return "", "", fmt.Errorf("direct media requires same-basename NFO %s: %w", nfoPath, err)
 		}
@@ -79,7 +79,7 @@ func findSameBasenameMedia(path string, extensions []string) (string, error) {
 	var matches []string
 	for _, entry := range entries {
 		extension := filepath.Ext(entry.Name())
-		if !isMediaExtension(extension, extensions) || strings.TrimSuffix(entry.Name(), extension) != stem {
+		if !IsMediaExtension(extension, extensions) || strings.TrimSuffix(entry.Name(), extension) != stem {
 			continue
 		}
 		candidate := filepath.Join(directory, entry.Name())
@@ -93,12 +93,14 @@ func findSameBasenameMedia(path string, extensions []string) (string, error) {
 	return matches[0], nil
 }
 
-func sameBasenameNFO(mediaPath string) string {
+// SameBasenameNFO returns the exact lowercase-NFO sidecar for a media path.
+func SameBasenameNFO(mediaPath string) string {
 	extension := filepath.Ext(mediaPath)
 	return strings.TrimSuffix(mediaPath, extension) + ".nfo"
 }
 
-func isMediaExtension(extension string, extensions []string) bool {
+// IsMediaExtension matches configured extensions case-insensitively.
+func IsMediaExtension(extension string, extensions []string) bool {
 	for _, configured := range extensions {
 		if strings.EqualFold(extension, configured) {
 			return true

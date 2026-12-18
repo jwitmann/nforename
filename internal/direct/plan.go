@@ -30,9 +30,36 @@ type nfoUpdate struct {
 
 // Plan combines the public operation list with private NFO and rename state.
 type Plan struct {
-	Core    renamer.Plan
-	updates []nfoUpdate
-	renames *renamePlan
+	Core        renamer.Plan
+	updates     []nfoUpdate
+	fileRenames []fileRename
+	renames     *renamePlan
+	seasons     *renamePlan
+	titles      *renamePlan
+}
+
+// NFOAssociation determines how a movie NFO behaves during file/folder renames.
+type NFOAssociation int
+
+const (
+	// NFOSidecar follows the media basename.
+	NFOSidecar NFOAssociation = iota
+	// NFOFixed remains movie.nfo and only moves with its parent folder.
+	NFOFixed
+	// NFOFolderNamed changes basename only when its title folder is renamed.
+	NFOFolderNamed
+)
+
+// UnitRequest supplies an already-associated media unit to the shared planner.
+type UnitRequest struct {
+	Category      config.Category
+	MediaPath     string
+	NFOPath       string
+	TitleFolder   string
+	Document      *nfo.Document
+	Documents     map[string]*nfo.Document
+	Association   NFOAssociation
+	FolderNFOBase string
 }
 
 type mediaUnit struct {
@@ -43,6 +70,8 @@ type mediaUnit struct {
 	companionSuffixes []string
 	document          *nfo.Document
 	values            render.Values
+	association       NFOAssociation
+	folderNFOBase     string
 }
 
 // Plan resolves one exact direct input, performs any required read-only probe,
@@ -55,8 +84,42 @@ func (p *Planner) Plan(ctx context.Context, input string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	return p.planUnit(ctx, unit)
+}
+
+// PlanUnit plans one batch- or direct-associated unit without rediscovery.
+func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, error) {
+	if p == nil || p.Config == nil {
+		return nil, fmt.Errorf("unit planner requires configuration")
+	}
+	if request.Document == nil || request.Document.Root() == nil {
+		return nil, fmt.Errorf("unit planner requires an NFO document")
+	}
+	documents := request.Documents
+	if documents == nil {
+		documents = map[string]*nfo.Document{request.Document.Root().Name.Local: request.Document}
+	}
+	unit := &mediaUnit{
+		category:          request.Category,
+		mediaPath:         request.MediaPath,
+		nfoPath:           request.NFOPath,
+		titleFolder:       request.TitleFolder,
+		companionSuffixes: append([]string(nil), p.Config.CompanionSuffixes...),
+		document:          request.Document,
+		association:       request.Association,
+		folderNFOBase:     request.FolderNFOBase,
+		values: render.Values{
+			Documents:      documents,
+			Media:          request.Document,
+			ExistingFolder: request.TitleFolder,
+		},
+	}
+	return p.planUnit(ctx, unit)
+}
+
+func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) {
 	if unit.category.Templates.File == "" {
-		return emptyPlan()
+		return planWithoutFileOperation(unit)
 	}
 	if p.Cache == nil {
 		return nil, fmt.Errorf("direct planner requires probe cache")
@@ -88,8 +151,28 @@ func emptyPlan() (*Plan, error) {
 	return &Plan{renames: renames}, nil
 }
 
+func planWithoutFileOperation(unit *mediaUnit) (*Plan, error) {
+	if unit.association != NFOFolderNamed || unit.folderNFOBase == "" {
+		return emptyPlan()
+	}
+	target := filepath.Join(filepath.Dir(unit.nfoPath), unit.folderNFOBase+".nfo")
+	if filepath.Clean(target) == filepath.Clean(unit.nfoPath) {
+		return emptyPlan()
+	}
+	plan := &Plan{fileRenames: []fileRename{{source: unit.nfoPath, target: target, operation: 0}}}
+	plan.Core.Operations = append(plan.Core.Operations, renamer.Operation{
+		Kind: renamer.OperationRename, OldPath: unit.nfoPath, NewPath: target,
+	})
+	renames, err := planRenames(plan.fileRenames)
+	if err != nil {
+		return nil, err
+	}
+	plan.renames = renames
+	return plan, nil
+}
+
 func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
-	category, root, err := selectCategory(p.Config, input)
+	category, root, err := SelectCategory(p.Config, input)
 	if err != nil {
 		return nil, err
 	}
@@ -123,10 +206,10 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 		if document.Root().Name.Local != "episodedetails" {
 			return nil, fmt.Errorf("direct episode NFO %s has root %q", nfoPath, document.Root().Name.Local)
 		}
-		if err := validateSingleEpisode(document); err != nil {
+		if err := ValidateSingleEpisode(document); err != nil {
 			return nil, fmt.Errorf("episode NFO %s: %w", nfoPath, err)
 		}
-		showRoot, showDocument, err := findShowDocument(root, filepath.Dir(mediaPath))
+		showRoot, showDocument, err := FindShowDocument(root, filepath.Dir(mediaPath))
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +223,8 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 	return unit, nil
 }
 
-func selectCategory(cfg *config.Config, input string) (config.Category, string, error) {
+// SelectCategory returns the unique longest configured root containing input.
+func SelectCategory(cfg *config.Config, input string) (config.Category, string, error) {
 	absolute, err := filepath.Abs(input)
 	if err != nil {
 		return config.Category{}, "", err
@@ -152,7 +236,7 @@ func selectCategory(cfg *config.Config, input string) (config.Category, string, 
 	for _, category := range cfg.Categories {
 		for _, root := range category.Roots {
 			root = filepath.Clean(root)
-			if !pathWithin(root, absolute) {
+			if !PathWithin(root, absolute) {
 				continue
 			}
 			if len(root) > bestLength {
@@ -173,12 +257,14 @@ func selectCategory(cfg *config.Config, input string) (config.Category, string, 
 	return matches[0], bestRoot, nil
 }
 
-func pathWithin(root, path string) bool {
+// PathWithin reports whether path is root or one of its descendants.
+func PathWithin(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func validateSingleEpisode(document *nfo.Document) error {
+// ValidateSingleEpisode rejects legacy multi-episode numbering contexts.
+func ValidateSingleEpisode(document *nfo.Document) error {
 	for _, name := range []string{"season", "episode"} {
 		if len(document.Root().ChildrenNamed(name)) > 1 {
 			return fmt.Errorf("multiple %s values are unsupported or ambiguous", name)
@@ -187,8 +273,9 @@ func validateSingleEpisode(document *nfo.Document) error {
 	return nil
 }
 
-func findShowDocument(root, mediaDirectory string) (string, *nfo.Document, error) {
-	for current := filepath.Clean(mediaDirectory); pathWithin(root, current); current = filepath.Dir(current) {
+// FindShowDocument finds the nearest tvshow.nfo up to a configured root.
+func FindShowDocument(root, mediaDirectory string) (string, *nfo.Document, error) {
+	for current := filepath.Clean(mediaDirectory); PathWithin(root, current); current = filepath.Dir(current) {
 		candidate := filepath.Join(current, "tvshow.nfo")
 		if _, err := fsstate.RegularFile(candidate); err == nil {
 			document, err := nfo.ReadFile(candidate)
@@ -206,7 +293,7 @@ func findShowDocument(root, mediaDirectory string) (string, *nfo.Document, error
 			break
 		}
 	}
-	return "", nil, fmt.Errorf("episode requires tvshow.nfo between %s and %s", mediaDirectory, root)
+	return "", nil, fmt.Errorf("episode requires tvshow.nfo between %s and %s: %w", mediaDirectory, root, os.ErrNotExist)
 }
 
 func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) (*Plan, error) {
@@ -233,8 +320,15 @@ func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) 
 	oldStem := strings.TrimSuffix(filepath.Base(unit.mediaPath), mediaExtension)
 	mediaTarget := filepath.Join(filepath.Dir(unit.mediaPath), newStem+mediaExtension)
 	addRename(unit.mediaPath, mediaTarget)
-	nfoTarget := filepath.Join(filepath.Dir(unit.nfoPath), newStem+".nfo")
-	addRename(unit.nfoPath, nfoTarget)
+	switch unit.association {
+	case NFOSidecar:
+		addRename(unit.nfoPath, filepath.Join(filepath.Dir(unit.nfoPath), newStem+".nfo"))
+	case NFOFolderNamed:
+		if unit.folderNFOBase != "" {
+			addRename(unit.nfoPath, filepath.Join(filepath.Dir(unit.nfoPath), unit.folderNFOBase+".nfo"))
+		}
+	case NFOFixed:
+	}
 	companions, err := discoverCompanions(unit.mediaPath, unit.nfoPath, oldStem, newStem, unit.companionSuffixes)
 	if err != nil {
 		return nil, err
@@ -242,12 +336,71 @@ func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) 
 	for _, companion := range companions {
 		addRename(companion.source, companion.target)
 	}
+	plan.fileRenames = renames
 	renameState, err := planRenames(renames)
 	if err != nil {
 		return nil, fmt.Errorf("plan direct renames for %s: %w", unit.mediaPath, err)
 	}
 	plan.renames = renameState
 	return plan, nil
+}
+
+// FolderRename describes an existing season or title-directory basename change.
+type FolderRename struct {
+	Source string
+	Target string
+}
+
+// CombinePlans merges independent units into ordered file, season, and title
+// phases and validates collisions across the complete operation set.
+func CombinePlans(unitPlans []*Plan, seasonFolders, titleFolders []FolderRename) (*Plan, error) {
+	combined := &Plan{}
+	var files, seasons, titles, all []fileRename
+	appendRename := func(rename fileRename, destination *[]fileRename) {
+		operation := len(combined.Core.Operations)
+		combined.Core.Operations = append(combined.Core.Operations, renamer.Operation{
+			Kind: renamer.OperationRename, OldPath: rename.source, NewPath: rename.target,
+		})
+		rename.operation = operation
+		*destination = append(*destination, rename)
+		all = append(all, rename)
+	}
+	for _, unit := range unitPlans {
+		for _, update := range unit.updates {
+			operation := len(combined.Core.Operations)
+			combined.Core.Operations = append(combined.Core.Operations, renamer.Operation{
+				Kind: renamer.OperationNFOUpdate, OldPath: update.path, NewPath: update.path,
+			})
+			combined.updates = append(combined.updates, nfoUpdate{path: update.path, document: update.document, operation: operation})
+		}
+		for _, rename := range unit.fileRenames {
+			appendRename(rename, &files)
+		}
+	}
+	for _, folder := range seasonFolders {
+		appendRename(fileRename{source: folder.Source, target: folder.Target, directory: true}, &seasons)
+	}
+	for _, folder := range titleFolders {
+		appendRename(fileRename{source: folder.Source, target: folder.Target, directory: true}, &titles)
+	}
+	if _, err := planRenames(all); err != nil {
+		return nil, fmt.Errorf("validate combined rename collisions: %w", err)
+	}
+	var err error
+	combined.renames, err = planRenames(files)
+	if err != nil {
+		return nil, err
+	}
+	combined.seasons, err = planRenames(seasons)
+	if err != nil {
+		return nil, err
+	}
+	combined.titles, err = planRenames(titles)
+	if err != nil {
+		return nil, err
+	}
+	combined.fileRenames = files
+	return combined, nil
 }
 
 func discoverCompanions(mediaPath, nfoPath, oldStem, newStem string, suffixes []string) ([]fileRename, error) {
@@ -304,14 +457,19 @@ func companionMiddle(name, oldStem, suffix string) (string, bool) {
 	return middle, true
 }
 
-// Apply performs validated NFO updates first, then collision-safe file renames.
+// Apply performs validated NFO updates, file renames, season folders, then title folders.
 func (p *Plan) Apply() (renamer.ApplyResult, error) {
 	var result renamer.ApplyResult
 	if p == nil || p.renames == nil {
 		return result, fmt.Errorf("apply direct plan: uninitialized plan")
 	}
-	if err := p.renames.validateSources(); err != nil {
-		return result, err
+	phases := []*renamePlan{p.renames, p.seasons, p.titles}
+	for _, phase := range phases {
+		if phase != nil {
+			if err := phase.validateSources(); err != nil {
+				return result, err
+			}
+		}
 	}
 	for _, update := range p.updates {
 		if err := update.document.SaveAtomic(update.path); err != nil {
@@ -324,10 +482,15 @@ func (p *Plan) Apply() (renamer.ApplyResult, error) {
 		}
 		result.Completed = append(result.Completed, p.Core.Operations[update.operation])
 	}
-	if err := p.renames.apply(func(operation int) {
-		result.Completed = append(result.Completed, p.Core.Operations[operation])
-	}); err != nil {
-		return result, err
+	for _, phase := range phases {
+		if phase == nil {
+			continue
+		}
+		if err := phase.apply(func(operation int) {
+			result.Completed = append(result.Completed, p.Core.Operations[operation])
+		}); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }

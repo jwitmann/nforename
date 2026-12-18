@@ -71,15 +71,10 @@ func TestRunDirectItemFailureExitsOne(t *testing.T) {
 	}
 }
 
-func TestRunRejectsBatchAndInvalidConfiguration(t *testing.T) {
+func TestRunRejectsInvalidConfiguration(t *testing.T) {
 	t.Parallel()
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--batch"}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "not implemented") {
-		t.Fatalf("batch code = %d, stderr = %q", code, stderr.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"unknown":true}`), 0o600); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,609 @@
+package batch
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"rename-tool/internal/config"
+	"rename-tool/internal/probe"
+	"rename-tool/renamer"
+)
+
+func TestShowBatchAppliesFilesSeasonThenTitleFolder(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	show := filepath.Join(library, "OldShow")
+	season := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title><year>2020</year></tvshow>`)
+	for _, episode := range []int{1, 2} {
+		stem := "Old" + string(rune('A'+episode-1))
+		writeBatchFile(t, season, stem+".nfo", `<episodedetails><season>1</season><episode>`+string(rune('0'+episode))+`</episode><fileinfo><streamdetails><video><codec>HEVC</codec></video></streamdetails></fileinfo></episodedetails>`)
+		writeBatchFile(t, season, stem+".mkv", "episode")
+	}
+	cfg := batchConfig(library, config.KindShow, `${tvshow.title}.${tvshow.year}`, `S${season, "%02d"}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.codec}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, Season: true, File: true})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(plan.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	for _, episode := range []string{"01", "02"} {
+		for _, extension := range []string{".mkv", ".nfo"} {
+			path := filepath.Join(library, "Show.2020", "S01", "Show.2020.S01.E"+episode+".HEVC"+extension)
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("expected %s: %v", path, err)
+			}
+		}
+	}
+	if _, err := os.Stat(show); !os.IsNotExist(err) {
+		t.Error("old show folder remains")
+	}
+}
+
+func TestMovieBatchKeepsMovieNFOTitleFixed(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "movie.nfo", `<movie><title>New</title><fileinfo><streamdetails><video><height>1080</height></video></streamdetails></fileinfo></movie>`)
+	writeBatchFile(t, folder, "clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${folder}.${video.height}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"New.1080.mkv", "movie.nfo"} {
+		if _, err := os.Stat(filepath.Join(library, "New", name)); err != nil {
+			t.Errorf("expected New/%s: %v", name, err)
+		}
+	}
+}
+
+func TestMovieBatchFolderNamedNFOFollowsFolderName(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "Old.nfo", `<movie><title>New</title><fileinfo><streamdetails><video><height>1080</height></video></streamdetails></fileinfo></movie>`)
+	writeBatchFile(t, folder, "clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${folder}.${video.height}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"New.1080.mkv", "New.nfo"} {
+		if _, err := os.Stat(filepath.Join(library, "New", name)); err != nil {
+			t.Errorf("expected New/%s: %v", name, err)
+		}
+	}
+}
+
+func TestMovieFolderOnlyRenameUpdatesFolderNamedNFO(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name         string
+		fileTemplate string
+	}{
+		{name: "blank file template"},
+		{name: "unselected nonblank file template", fileTemplate: `${movie.title}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			library := t.TempDir()
+			folder := filepath.Join(library, "Old")
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeBatchFile(t, folder, "Old.nfo", `<movie><title>New</title></movie>`)
+			writeBatchFile(t, folder, "clip.mkv", "media")
+			cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", test.fileTemplate)
+			planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+			plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := plan.UnitPlan.Apply(); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"clip.mkv", "New.nfo"} {
+				if _, err := os.Stat(filepath.Join(library, "New", name)); err != nil {
+					t.Errorf("expected New/%s: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+func TestBatchRejectsSharedContainerNFOWithoutBlockingValidUnits(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	ambiguous := filepath.Join(library, "Ambiguous")
+	valid := filepath.Join(library, "Valid")
+	if err := os.MkdirAll(ambiguous, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(valid, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, ambiguous, "movie.nfo", `<movie><title>Ambiguous</title></movie>`)
+	writeBatchFile(t, ambiguous, "a.mkv", "a")
+	writeBatchFile(t, ambiguous, "b.mkv", "b")
+	writeBatchFile(t, valid, "movie.nfo", `<movie><title>Valid</title></movie>`)
+	writeBatchFile(t, valid, "movie.mkv", "valid")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 2 {
+		t.Fatalf("diagnostics = %+v, want two isolated ambiguous units", plan.Diagnostics)
+	}
+	for _, diagnostic := range plan.Diagnostics {
+		if diagnostic.Kind != renamer.DiagnosticError || !strings.Contains(diagnostic.Message, "container NFO is shared") {
+			t.Errorf("diagnostic = %+v, want explicit shared-container error", diagnostic)
+		}
+	}
+	if len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Errorf("operations = %+v, want valid media/NFO renames", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"movie.nfo": `<movie><title>Ambiguous</title></movie>`, "a.mkv": "a", "b.mkv": "b"} {
+		if got := readBatchFile(t, filepath.Join(ambiguous, name)); got != want {
+			t.Errorf("ambiguous source %s changed", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(valid, "Valid.mkv")); err != nil {
+		t.Errorf("independent valid unit did not apply: %v", err)
+	}
+}
+
+func TestBatchMissingNFOSkipDoesNotBlockValidMovie(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	good := filepath.Join(library, "Good")
+	bad := filepath.Join(library, "Bad")
+	if err := os.MkdirAll(good, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bad, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, good, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, good, "Old.mkv", "good")
+	writeBatchFile(t, bad, "Bad.mkv", "bad")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticSkip {
+		t.Fatalf("diagnostics = %+v, want one skip", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(good, "New.mkv")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBatchMissingShowNFOIsSkip(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, library, "Old.mkv", "media")
+	valid := filepath.Join(library, "Valid")
+	if err := os.Mkdir(valid, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, valid, "tvshow.nfo", `<tvshow><title>Valid</title></tvshow>`)
+	writeBatchFile(t, valid, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, valid, "Old.mkv", "valid")
+	cfg := batchConfig(library, config.KindShow, "", "", `${episode}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticSkip {
+		t.Errorf("diagnostics = %+v, want missing show NFO skip", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(valid, "1.mkv")); err != nil {
+		t.Errorf("valid sibling did not apply: %v", err)
+	}
+}
+
+func TestBatchCrossUnitFolderCollisionExcludesOnlyInvolvedUnits(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	for _, test := range []struct{ folder, title string }{{"A", "Same"}, {"B", "Same"}, {"C", "Unique"}} {
+		folder := filepath.Join(library, test.folder)
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeBatchFile(t, folder, "movie.nfo", `<movie><title>`+test.title+`</title></movie>`)
+		writeBatchFile(t, folder, "movie.mkv", test.folder)
+	}
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 2 {
+		t.Fatalf("diagnostics = %+v, want two collision errors", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Unique")); err != nil {
+		t.Error(err)
+	}
+	for _, unchanged := range []string{"A", "B"} {
+		if _, err := os.Stat(filepath.Join(library, unchanged)); err != nil {
+			t.Errorf("collision unit %s changed: %v", unchanged, err)
+		}
+	}
+}
+
+func TestBatchSeasonDisagreementRejectsWholeSeasonGroup(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	season := filepath.Join(library, "Show", "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, filepath.Join(library, "Show"), "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	for _, test := range []struct{ stem, season string }{{"A", "1"}, {"B", "2"}} {
+		writeBatchFile(t, season, test.stem+".nfo", `<episodedetails><season>`+test.season+`</season><episode>1</episode></episodedetails>`)
+		writeBatchFile(t, season, test.stem+".mkv", test.stem)
+	}
+	cfg := batchConfig(library, config.KindShow, "", `S${season, "%02d"}`, "")
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Season: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 2 {
+		t.Errorf("diagnostics = %+v, want both season units rejected", plan.Diagnostics)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("operations = %+v, want ambiguous season no-op", plan.UnitPlan.Core.Operations)
+	}
+}
+
+func TestBatchOverlappingRootsProcessMediaOnce(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, folder, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories[0].Roots = []string{library, folder}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Errorf("operations = %+v, want media/NFO processed once", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBatchSharedCompanionSourceIsolatesOwnersAndPreservesValidUnit(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Movie.nfo", `<movie><title>A</title></movie>`)
+	writeBatchFile(t, library, "Movie.mkv", "A")
+	writeBatchFile(t, library, "Movie.en.nfo", `<movie><title>B</title></movie>`)
+	writeBatchFile(t, library, "Movie.en.mkv", "B")
+	writeBatchFile(t, library, "Movie.en.srt", "shared")
+	valid := filepath.Join(library, "Valid")
+	if err := os.Mkdir(valid, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, valid, "Old.nfo", `<movie><title>Good</title></movie>`)
+	writeBatchFile(t, valid, "Old.mkv", "good")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 2 {
+		t.Fatalf("diagnostics = %+v, want shared-source owners isolated", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(valid, "Good.mkv")); err != nil {
+		t.Errorf("independent valid unit did not apply: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(library, "Movie.en.srt")); err != nil || string(got) != "shared" {
+		t.Error("shared companion changed")
+	}
+}
+
+func TestBatchInvalidFolderDiagnosticsAreRepeatable(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "A.nfo", `<movie><title>One</title></movie>`)
+	writeBatchFile(t, library, "A.mkv", "A")
+	writeBatchFile(t, library, "B.nfo", `<movie><title>Two</title></movie>`)
+	writeBatchFile(t, library, "B.mkv", "B")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", "")
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	first, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Diagnostics) != 2 || !reflect.DeepEqual(first.Diagnostics, second.Diagnostics) {
+		t.Errorf("diagnostics are incomplete or nondeterministic: %+v vs %+v", first.Diagnostics, second.Diagnostics)
+	}
+	if len(first.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("invalid title group contributed operations: %+v", first.UnitPlan.Core.Operations)
+	}
+	if _, err := first.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"A.nfo", "A.mkv", "B.nfo", "B.mkv"} {
+		if _, err := os.Stat(filepath.Join(library, name)); err != nil {
+			t.Errorf("invalid title source %s changed: %v", name, err)
+		}
+	}
+}
+
+func TestBatchUsesLongestRootCategoryAcrossOverlaps(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	nested := filepath.Join(library, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, nested, "Old.mkv", "media")
+	cfg := config.DefaultConfig()
+	cfg.MediaExtensions = []string{".mkv"}
+	cfg.Probe.Refresh = config.RefreshNever
+	cfg.Categories = []config.Category{
+		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, Templates: config.Templates{File: `${movie.title}.outer`}},
+		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, Templates: config.Templates{File: `${movie.title}.inner`}},
+	}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(nested, "New.inner.mkv")); err != nil {
+		t.Errorf("longest root category was not used: %v", err)
+	}
+}
+
+func TestBatchRejectsMultiEpisodeNFOForFolderOnlySelection(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	show := filepath.Join(library, "Show")
+	if err := os.Mkdir(show, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	writeBatchFile(t, show, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode><episode>2</episode></episodedetails>`)
+	writeBatchFile(t, show, "Old.mkv", "media")
+	valid := filepath.Join(library, "Valid")
+	if err := os.Mkdir(valid, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, valid, "tvshow.nfo", `<tvshow><title>Renamed</title></tvshow>`)
+	writeBatchFile(t, valid, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, valid, "Old.mkv", "valid")
+	cfg := batchConfig(library, config.KindShow, `${tvshow.title}`, "", "")
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || len(plan.UnitPlan.Core.Operations) != 1 {
+		t.Errorf("diagnostics/operations = %+v/%+v, want isolated rejection plus valid sibling", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Renamed")); err != nil {
+		t.Errorf("valid sibling did not apply: %v", err)
+	}
+	if _, err := os.Stat(show); err != nil {
+		t.Errorf("invalid multi-episode source changed: %v", err)
+	}
+}
+
+func TestBatchApplyRejectsChangedFileAndDirectorySources(t *testing.T) {
+	t.Parallel()
+
+	t.Run("media file", func(t *testing.T) {
+		library := t.TempDir()
+		old := filepath.Join(library, "Old")
+		if err := os.Mkdir(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeBatchFile(t, old, "Old.nfo", `<movie><title>New</title></movie>`)
+		media := writeBatchFile(t, old, "Old.mkv", "before")
+		cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+		planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+		plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(media, []byte("external-change"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plan.UnitPlan.Apply(); err == nil {
+			t.Fatal("batch apply accepted changed media")
+		}
+		if got := readBatchFile(t, media); got != "external-change" {
+			t.Error("changed media was moved or overwritten")
+		}
+		if _, err := os.Stat(filepath.Join(library, "New")); !os.IsNotExist(err) {
+			t.Error("failed batch apply renamed title folder")
+		}
+	})
+	t.Run("title directory", func(t *testing.T) {
+		library := t.TempDir()
+		old := filepath.Join(library, "Old")
+		if err := os.Mkdir(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeBatchFile(t, old, "movie.nfo", `<movie><title>New</title></movie>`)
+		writeBatchFile(t, old, "clip.mkv", "original")
+		cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+		planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+		plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		external := filepath.Join(library, "External")
+		if err := os.Rename(old, external); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeBatchFile(t, old, "movie.nfo", `<movie><title>New</title></movie>`)
+		writeBatchFile(t, old, "clip.mkv", "replacement")
+		if _, err := plan.UnitPlan.Apply(); err == nil {
+			t.Fatal("batch apply accepted replaced title directory")
+		}
+		if got := readBatchFile(t, filepath.Join(external, "clip.mkv")); got != "original" {
+			t.Error("validated original directory contents changed")
+		}
+		if _, err := os.Stat(filepath.Join(library, "New")); !os.IsNotExist(err) {
+			t.Error("replaced title directory was renamed")
+		}
+	})
+}
+
+func TestBatchPlanningIsDryAndRepeatable(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	nfoPath := writeBatchFile(t, library, "Old.nfo", `<movie><title>New</title></movie>`)
+	mediaPath := writeBatchFile(t, library, "Old.mkv", "media")
+	beforeNFO, err := os.ReadFile(nfoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeMedia, err := os.ReadFile(mediaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	first, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first.UnitPlan.Core.Operations, second.UnitPlan.Core.Operations) || !reflect.DeepEqual(first.Diagnostics, second.Diagnostics) {
+		t.Errorf("repeated plans differ: %+v/%+v vs %+v/%+v", first.UnitPlan.Core.Operations, first.Diagnostics, second.UnitPlan.Core.Operations, second.Diagnostics)
+	}
+	afterNFO, err := os.ReadFile(nfoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterMedia, err := os.ReadFile(mediaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeNFO, afterNFO) || !reflect.DeepEqual(beforeMedia, afterMedia) {
+		t.Error("batch planning mutated input files")
+	}
+}
+
+func batchConfig(root string, kind config.Kind, folder, season, file string) *config.Config {
+	cfg := config.DefaultConfig()
+	cfg.MediaExtensions = []string{".mkv", ".mp4"}
+	cfg.CompanionSuffixes = []string{".srt", "-poster.jpg"}
+	cfg.Probe.Refresh = config.RefreshNever
+	cfg.Categories = []config.Category{{
+		Name: "test", Kind: kind, Roots: []string{root},
+		Templates: config.Templates{Folder: folder, Season: season, File: file},
+	}}
+	return cfg
+}
+
+func readBatchFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func writeBatchFile(t *testing.T, directory, name, body string) string {
+	t.Helper()
+	path := filepath.Join(directory, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

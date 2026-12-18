@@ -6,7 +6,7 @@ type OperationKind string
 const (
 	// OperationNFOUpdate atomically replaces streamdetails in an existing NFO.
 	OperationNFOUpdate OperationKind = "nfo-update"
-	// OperationRename changes one file basename within its existing parent.
+	// OperationRename changes one file or directory basename within its existing parent.
 	OperationRename OperationKind = "rename"
 )
 
@@ -19,7 +19,8 @@ type Operation struct {
 }
 
 // Plan is the complete ordered set of user-visible operations for one media
-// unit. Internal collision-breaking temporary names are not separate actions.
+// unit or a combined batch. Internal collision-breaking temporary names are not
+// separate actions.
 type Plan struct {
 	Operations []Operation
 }
@@ -27,4 +28,19 @@ type Plan struct {
 // ApplyResult lists operations completed before success or an apply failure.
 type ApplyResult struct {
 	Completed []Operation
+}
+
+// DiagnosticKind distinguishes an expected skip from an item/plan failure.
+type DiagnosticKind string
+
+const (
+	DiagnosticSkip  DiagnosticKind = "skip"
+	DiagnosticError DiagnosticKind = "error"
+)
+
+// Diagnostic reports one isolated path without exposing NFO contents.
+type Diagnostic struct {
+	Kind    DiagnosticKind
+	Path    string
+	Message string
 }

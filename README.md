@@ -5,11 +5,11 @@ media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
 
-> **Status: Step 3 direct file workflow.** The CLI now plans and applies exact
-> direct movie/episode renames from NFO, media, or extensionless basename inputs.
-> It supports dry-run, probe-cache updates, mandatory NFO sidecars, configured
-> companions, and collision-safe apply. Batch discovery and folder/season
-> workflows remain unimplemented and are rejected explicitly. See
+> **Status: Step 4 batch and folder workflows.** The CLI supports direct and
+> configured batch movie/show renaming, operation overrides, dry-run, probe-cache
+> updates, companions, existing season-folder renames, and title-folder renames.
+> Invalid or colliding units are isolated while unrelated valid units proceed.
+> Music-video/audio workflows and final release hardening remain for Step 5. See
 > [docs/DESIGN.md](docs/DESIGN.md) for the full contract and implementation
 > phases.
 

@@ -13,10 +13,12 @@ type fileRename struct {
 	source    string
 	target    string
 	operation int
+	directory bool
 }
 
 type fileState struct {
-	info os.FileInfo
+	info      os.FileInfo
+	directory bool
 }
 
 type renamePlan struct {
@@ -25,17 +27,60 @@ type renamePlan struct {
 	beforeRename func()
 }
 
+// RenamePath is one source/target pair for structured collision inspection.
+type RenamePath struct {
+	Source    string
+	Target    string
+	Directory bool
+}
+
+// RenameCollision identifies colliding operation indexes in a RenamePath slice.
+type RenameCollision struct {
+	Operations []int
+	Reason     string
+}
+
+// FindRenameCollisions exposes the same source/target validation used by apply.
+func FindRenameCollisions(input []RenamePath) ([]RenameCollision, error) {
+	renames := make([]fileRename, 0, len(input))
+	for _, rename := range input {
+		renames = append(renames, fileRename{source: rename.Source, target: rename.Target, directory: rename.Directory})
+	}
+	work, sources, collisions, err := prepareRenameSources(renames)
+	if err != nil {
+		return nil, err
+	}
+	return append(collisions, targetCollisions(work, sources)...), nil
+}
+
 func planRenames(input []fileRename) (*renamePlan, error) {
-	plan := &renamePlan{sources: make(map[string]fileState)}
+	work, sources, collisions, err := prepareRenameSources(input)
+	if err != nil {
+		return nil, err
+	}
+	collisions = append(collisions, targetCollisions(work, sources)...)
+	if len(collisions) != 0 {
+		return nil, fmt.Errorf("%s", collisions[0].Reason)
+	}
+	steps, err := orderRenameSteps(work)
+	if err != nil {
+		return nil, err
+	}
+	return &renamePlan{steps: steps, sources: sources}, nil
+}
+
+func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileState, []RenameCollision, error) {
+	sources := make(map[string]fileState)
 	var work []fileRename
+	var collisions []RenameCollision
 	for _, rename := range input {
 		source, err := filepath.Abs(rename.source)
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		target, err := filepath.Abs(rename.target)
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		rename.source = filepath.Clean(source)
 		rename.target = filepath.Clean(target)
@@ -43,41 +88,39 @@ func planRenames(input []fileRename) (*renamePlan, error) {
 			continue
 		}
 		if filepath.Dir(rename.source) != filepath.Dir(rename.target) {
-			return nil, fmt.Errorf("rename %s to %s changes parent directory", rename.source, rename.target)
+			return nil, nil, nil, fmt.Errorf("rename %s to %s changes parent directory", rename.source, rename.target)
 		}
-		info, err := fsstate.RegularFile(rename.source)
+		info, err := renameSourceInfo(rename)
 		if err != nil {
-			return nil, fmt.Errorf("rename source: %w", err)
+			return nil, nil, nil, fmt.Errorf("rename source: %w", err)
 		}
-		for existing, state := range plan.sources {
-			if existing == rename.source || os.SameFile(state.info, info) {
-				return nil, fmt.Errorf("duplicate rename source %s", rename.source)
+		for i, existing := range work {
+			if existing.source == rename.source || os.SameFile(sources[existing.source].info, info) {
+				collisions = append(collisions, RenameCollision{Operations: []int{i, len(work)}, Reason: "duplicate rename source " + rename.source})
 			}
 		}
-		plan.sources[rename.source] = fileState{info: info}
+		sources[rename.source] = fileState{info: info, directory: rename.directory}
 		work = append(work, rename)
 	}
+	return work, sources, collisions, nil
+}
 
-	targetOwners := make(map[string]string, len(work))
-	for _, rename := range work {
+func targetCollisions(work []fileRename, sources map[string]fileState) []RenameCollision {
+	var collisions []RenameCollision
+	targetOwners := make(map[string]int, len(work))
+	for i, rename := range work {
 		key := strings.ToLower(rename.target)
 		if owner, exists := targetOwners[key]; exists {
-			return nil, fmt.Errorf("rename sources %s and %s target the same case-insensitive path %s", owner, rename.source, rename.target)
+			collisions = append(collisions, RenameCollision{Operations: []int{owner, i}, Reason: "rename sources target the same case-insensitive path " + rename.target})
 		}
-		targetOwners[key] = rename.source
+		targetOwners[key] = i
 	}
-	for _, rename := range work {
-		if err := validatePlannedTarget(rename, plan.sources); err != nil {
-			return nil, err
+	for i, rename := range work {
+		if err := validatePlannedTarget(rename, sources); err != nil {
+			collisions = append(collisions, RenameCollision{Operations: []int{i}, Reason: err.Error()})
 		}
 	}
-
-	steps, err := orderRenameSteps(work)
-	if err != nil {
-		return nil, err
-	}
-	plan.steps = steps
-	return plan, nil
+	return collisions
 }
 
 func validatePlannedTarget(rename fileRename, sources map[string]fileState) error {
@@ -117,7 +160,7 @@ func orderRenameSteps(work []fileRename) ([]fileRename, error) {
 		if err != nil {
 			return nil, err
 		}
-		steps = append(steps, fileRename{source: work[cycle].source, target: temporary, operation: -1})
+		steps = append(steps, fileRename{source: work[cycle].source, target: temporary, operation: -1, directory: work[cycle].directory})
 		work[cycle].source = temporary
 	}
 
@@ -206,11 +249,11 @@ func unusedTemporaryName(source string, used map[string]struct{}, counter *int) 
 
 func (p *renamePlan) validateSources() error {
 	for path, state := range p.sources {
-		info, err := fsstate.RegularFile(path)
+		info, err := renameStateInfo(path, state.directory)
 		if err != nil {
 			return fmt.Errorf("validate rename source %s: %w", path, err)
 		}
-		if !fsstate.Same(state.info, info) {
+		if !sameRenameState(state, info) {
 			return fmt.Errorf("rename source %s changed after planning", path)
 		}
 	}
@@ -218,11 +261,13 @@ func (p *renamePlan) validateSources() error {
 }
 
 func (p *renamePlan) refreshSource(path string) error {
-	info, err := fsstate.RegularFile(path)
+	path = filepath.Clean(path)
+	state := p.sources[path]
+	info, err := renameStateInfo(path, state.directory)
 	if err != nil {
 		return err
 	}
-	p.sources[filepath.Clean(path)] = fileState{info: info}
+	p.sources[path] = fileState{info: info, directory: state.directory}
 	return nil
 }
 
@@ -242,11 +287,11 @@ func (p *renamePlan) apply(onOperation func(int)) error {
 }
 
 func applyRenameStep(step fileRename, sources map[string]fileState, beforeRename func()) error {
-	info, err := fsstate.RegularFile(step.source)
+	info, err := renameSourceInfo(step)
 	if err != nil {
 		return fmt.Errorf("apply rename source %s: %w", step.source, err)
 	}
-	if state, exists := sources[step.source]; exists && !fsstate.Same(state.info, info) {
+	if state, exists := sources[step.source]; exists && !sameRenameState(state, info) {
 		return fmt.Errorf("rename source %s changed after planning", step.source)
 	}
 	if _, err := os.Lstat(step.target); err == nil {
@@ -260,15 +305,34 @@ func applyRenameStep(step fileRename, sources map[string]fileState, beforeRename
 	if err := renameFileNoReplace(step.source, step.target); err != nil {
 		return fmt.Errorf("atomic no-replace rename %s to %s: %w", step.source, step.target, err)
 	}
-	movedInfo, err := fsstate.RegularFile(step.target)
+	movedInfo, err := renameStateInfo(step.target, step.directory)
 	if err != nil {
 		return fmt.Errorf("validate renamed target %s: %w", step.target, err)
 	}
-	if !fsstate.Same(info, movedInfo) {
+	if !sameRenameState(fileState{info: info, directory: step.directory}, movedInfo) {
 		if rollbackErr := renameFileNoReplace(step.target, step.source); rollbackErr != nil {
 			return fmt.Errorf("rename source %s changed at apply; rollback to source failed: %w", step.source, rollbackErr)
 		}
 		return fmt.Errorf("rename source %s changed at apply; unvalidated target was rolled back", step.source)
 	}
 	return nil
+}
+
+func renameSourceInfo(rename fileRename) (os.FileInfo, error) {
+	return renameStateInfo(rename.source, rename.directory)
+}
+
+func renameStateInfo(path string, directory bool) (os.FileInfo, error) {
+	if directory {
+		return fsstate.Directory(path)
+	}
+	return fsstate.RegularFile(path)
+}
+
+func sameRenameState(state fileState, current os.FileInfo) bool {
+	if state.directory {
+		// Planned child renames legitimately change a directory's size/mtime.
+		return os.SameFile(state.info, current) && state.info.Mode() == current.Mode()
+	}
+	return fsstate.Same(state.info, current)
 }

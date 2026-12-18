@@ -3,13 +3,12 @@
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
 
-Status: **Step 3 direct file workflow**. The design, strict JSON config loader,
-tests, local harness, NFO/render/cleanup primitives, probing/cache policies, and
-direct movie/episode file planning and apply exist. The CLI supports exact
-direct NFO/media/basename inputs, including dry-run and companions. Batch
-discovery and folder/season workflows remain unimplemented. Do not claim those
-workflows work until the corresponding design phases and acceptance workflows
-pass.
+Status: **Step 4 batch and folder workflows**. The CLI supports direct and
+configured batch movie/show workflows, operation overrides, dry-run, companions,
+existing season-folder renames, and title-folder renames. Planning isolates
+invalid and colliding units and apply preserves source safety. Music-video/audio
+workflows and release hardening remain for Step 5. Do not claim full product
+acceptance until those workflows and the acceptance matrix pass.
 
 ---
 
@@ -115,9 +114,10 @@ Commit locally after completed work. Never push without an explicit request.
 
 ```text
 rename-tool/
-├── cmd/rename-tool/          # Thin direct-mode CLI and tests; batch rejected
-├── renamer/                  # Public prober and plan/apply data contracts
+├── cmd/rename-tool/          # Thin direct/batch CLI and tests
+├── renamer/                  # Public prober, plan/apply, diagnostic contracts
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests
+├── internal/batch/           # Root discovery, unit isolation, folder planning
 ├── internal/fsstate/         # Shared regular-file and changed-source checks
 ├── internal/nfo/             # Generic XML tree, surgical streamdetails updates
 ├── internal/direct/          # Exact resolution, companion plans, safe apply
