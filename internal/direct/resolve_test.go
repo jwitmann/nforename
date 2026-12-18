@@ -24,6 +24,21 @@ func TestResolveInputAcceptsNFOMediaAndBasename(t *testing.T) {
 	}
 }
 
+func TestResolveInputAcceptsDottedBasename(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	nfoPath := writeDirectFile(t, directory, "Show.1080p.av1.nfo", `<episodedetails/>`)
+	mediaPath := writeDirectFile(t, directory, "Show.1080p.av1.mkv", "media")
+	gotMedia, gotNFO, err := resolveInput(filepath.Join(directory, "Show.1080p.av1"), []string{".mkv"})
+	if err != nil {
+		t.Fatalf("resolveInput dotted basename: %v", err)
+	}
+	if gotMedia != mediaPath || gotNFO != nfoPath {
+		t.Errorf("resolveInput = %q, %q; want %q, %q", gotMedia, gotNFO, mediaPath, nfoPath)
+	}
+}
+
 func TestResolveInputRejectsMissingOrMultipleMedia(t *testing.T) {
 	t.Parallel()
 

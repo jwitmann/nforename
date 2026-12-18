@@ -52,21 +52,28 @@ func resolveInput(input string, extensions []string) (mediaPath, nfoPath string,
 		}
 		return mediaPath, nfoPath, nil
 	case extension == "":
-		nfoPath = absolute + ".nfo"
-		if filepath.Base(nfoPath) == "tvshow.nfo" {
-			return "", "", fmt.Errorf("direct tvshow.nfo has no media file; use --batch on the show root")
-		}
-		if _, err := fsstate.RegularFile(nfoPath); err != nil {
-			return "", "", fmt.Errorf("resolve direct basename NFO: %w", err)
-		}
-		mediaPath, err = findSameBasenameMedia(nfoPath, extensions)
-		if err != nil {
-			return "", "", err
-		}
-		return mediaPath, nfoPath, nil
+		return resolveBasename(absolute, extensions)
 	default:
+		if _, err := fsstate.RegularFile(absolute + ".nfo"); err == nil {
+			return resolveBasename(absolute, extensions)
+		}
 		return "", "", fmt.Errorf("direct input %s has unsupported extension %q", absolute, extension)
 	}
+}
+
+func resolveBasename(absolute string, extensions []string) (string, string, error) {
+	nfoPath := absolute + ".nfo"
+	if filepath.Base(nfoPath) == "tvshow.nfo" {
+		return "", "", fmt.Errorf("direct tvshow.nfo has no media file; use --batch on the show root")
+	}
+	if _, err := fsstate.RegularFile(nfoPath); err != nil {
+		return "", "", fmt.Errorf("resolve direct basename NFO: %w", err)
+	}
+	mediaPath, err := findSameBasenameMedia(nfoPath, extensions)
+	if err != nil {
+		return "", "", err
+	}
+	return mediaPath, nfoPath, nil
 }
 
 func findSameBasenameMedia(path string, extensions []string) (string, error) {
