@@ -37,14 +37,11 @@ func (failingWriter) Write([]byte) (int, error) {
 	return 0, io.ErrClosedPipe
 }
 
-func TestRunBootstrapRejectsExecution(t *testing.T) {
-	for _, args := range [][]string{nil, {"--batch"}, {"--file", "movie"}} {
+func TestRunRejectsInvalidUsage(t *testing.T) {
+	for _, args := range [][]string{nil, {"--file"}, {"--file", "movie", "extra"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("run(%v) code = %d, want 2", args, code)
-		}
-		if !strings.Contains(stderr.String(), "not implemented") {
-			t.Errorf("run(%v) stderr = %q, want explicit scaffold status", args, stderr.String())
 		}
 	}
 }

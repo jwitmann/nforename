@@ -27,13 +27,14 @@ The non-negotiable rules are:
    `fileinfo.streamdetails`; unrelated XML, TMM extensions, custom extensions,
    comments, watched state, and identifiers remain intact.
 
-**Current status: Step 2 media probing.** The repository contains the canonical
-design, strict JSON configuration loader, CLI help/scaffold, package boundaries,
-local development harness, generic NFO streamdetails editing, NFO-backed field
-and template rendering, safe cleanup, an ffprobe-compatible process adapter,
-Kodi stream mapping, cache policies, and worker limiting. Discovery, rename
-planning, and apply are not implemented. Building and testing these primitives
-is not evidence that the product contract is fulfilled.
+**Current status: Step 3 direct file workflow.** The repository contains the
+canonical design, strict JSON configuration loader, NFO/render/cleanup and
+probing primitives, public plan/apply data contracts, and a direct CLI for exact
+movie/episode NFO/media/basename inputs. Direct plans include probe-cache
+updates, mandatory NFO sidecars, configured companions, and collision-safe
+renames. Batch discovery and folder/season workflows are not implemented.
+Building and testing Step 3 is not evidence that the product contract is
+fulfilled.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -488,13 +489,13 @@ collision, dry-run, and failure-path tests are mandatory.
   rendering without duplicated components, numeric/string
   formatting, `$1`/`${name}` replacement, and unsafe component rejection.
 
-### Step 2 — media probing (this change)
+### Step 2 — media probing (committed)
 
 - ffprobe-compatible process adapter, timeouts, fake-prober fixtures, and all
   stream mappings.
 - `missing`/`always`/`never` behavior and dry-run NFO no-write proof.
 
-### Step 3 — direct file workflow
+### Step 3 — direct file workflow (this change)
 
 - NFO/media/basename resolution and movie/episode file rename planning/apply.
 - Mandatory NFO and configured companion handling, collision/swap/case tests.

@@ -3,12 +3,13 @@
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
 
-Status: **Step 2 media probing**. The design, strict JSON config loader, CLI
-help/scaffold, tests, local harness, generic NFO streamdetails editor,
-field/template renderer, cleanup primitives, ffprobe-compatible adapter, Kodi
-stream mapper, and cache policies exist. Discovery, planning, and renaming
-remain unimplemented. Do not claim those workflows work until the corresponding
-design phases and acceptance workflows pass.
+Status: **Step 3 direct file workflow**. The design, strict JSON config loader,
+tests, local harness, NFO/render/cleanup primitives, probing/cache policies, and
+direct movie/episode file planning and apply exist. The CLI supports exact
+direct NFO/media/basename inputs, including dry-run and companions. Batch
+discovery and folder/season workflows remain unimplemented. Do not claim those
+workflows work until the corresponding design phases and acceptance workflows
+pass.
 
 ---
 
@@ -114,10 +115,12 @@ Commit locally after completed work. Never push without an explicit request.
 
 ```text
 rename-tool/
-├── cmd/rename-tool/          # Thin CLI; help-only step-0 main + tests
-├── renamer/                  # Public importable core package seam
+├── cmd/rename-tool/          # Thin direct-mode CLI and tests; batch rejected
+├── renamer/                  # Public prober and plan/apply data contracts
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests
+├── internal/fsstate/         # Shared regular-file and changed-source checks
 ├── internal/nfo/             # Generic XML tree, surgical streamdetails updates
+├── internal/direct/          # Exact resolution, companion plans, safe apply
 ├── internal/probe/           # ffprobe adapter, Kodi mapping, cache, workers
 ├── internal/render/          # NFO field paths, aliases, and printf formatting
 ├── internal/cleanup/         # Ordered RE2/generic cleanup and safe components

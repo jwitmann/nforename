@@ -103,6 +103,7 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{name: "bad extension", mutate: func(c *Config) { c.MediaExtensions = []string{"mkv"} }, wantErr: "media_extensions"},
 		{name: "duplicate extension", mutate: func(c *Config) { c.MediaExtensions = []string{".mkv", ".MKV"} }, wantErr: "duplicate"},
 		{name: "bad timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 0 }, wantErr: "timeout_seconds"},
+		{name: "overflow timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 9223372037 }, wantErr: "timeout_seconds"},
 		{name: "bad workers", mutate: func(c *Config) { c.Probe.Workers = 0 }, wantErr: "workers"},
 		{name: "bad refresh", mutate: func(c *Config) { c.Probe.Refresh = "sometimes" }, wantErr: "probe.refresh"},
 		{name: "missing prober", mutate: func(c *Config) { c.Probe.Command = nil }, wantErr: "probe.command"},

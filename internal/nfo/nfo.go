@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"rename-tool/internal/fsstate"
 )
 
 // Element is the generic element view used by field resolution. Text contains
@@ -158,7 +160,7 @@ func Parse(data []byte) (*Document, error) {
 // ReadFile reads and parses one regular NFO without modifying it. It retains
 // the source identity, metadata, and bytes so SaveAtomic can reject later edits.
 func ReadFile(path string) (*Document, error) {
-	before, err := regularFileInfo(path)
+	before, err := fsstate.RegularFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("inspect NFO %s: %w", path, err)
 	}
@@ -166,11 +168,11 @@ func ReadFile(path string) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read NFO %s: %w", path, err)
 	}
-	after, err := regularFileInfo(path)
+	after, err := fsstate.RegularFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reinspect NFO %s: %w", path, err)
 	}
-	if !sameSource(before, after) {
+	if !fsstate.Same(before, after) {
 		return nil, fmt.Errorf("read NFO %s: source changed while reading", path)
 	}
 	doc, err := Parse(data)
@@ -326,46 +328,25 @@ func (d *Document) validateSource(path string) (os.FileInfo, error) {
 	if filepath.Clean(path) != d.source.path {
 		return nil, fmt.Errorf("save NFO %s: destination differs from the read source", path)
 	}
-	before, err := regularFileInfo(path)
+	before, err := fsstate.RegularFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("save NFO %s: %w", path, err)
 	}
-	if !sameSource(d.source.info, before) {
+	if !fsstate.Same(d.source.info, before) {
 		return nil, fmt.Errorf("save NFO %s: source changed or was replaced after reading", path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("save NFO %s: reread source: %w", path, err)
 	}
-	after, err := regularFileInfo(path)
+	after, err := fsstate.RegularFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("save NFO %s: %w", path, err)
 	}
-	if !sameSource(d.source.info, after) || !sameSource(before, after) || !bytes.Equal(data, d.source.data) {
+	if !fsstate.Same(d.source.info, after) || !fsstate.Same(before, after) || !bytes.Equal(data, d.source.data) {
 		return nil, fmt.Errorf("save NFO %s: source changed or was replaced after reading", path)
 	}
 	return after, nil
-}
-
-func regularFileInfo(path string) (os.FileInfo, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("destination is a symlink")
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("destination is not a regular file")
-	}
-	return info, nil
-}
-
-func sameSource(first, second os.FileInfo) bool {
-	return os.SameFile(first, second) &&
-		first.Mode() == second.Mode() &&
-		first.Size() == second.Size() &&
-		first.ModTime().Equal(second.ModTime())
 }
 
 func sourceIsSelfClosing(source []byte) bool {

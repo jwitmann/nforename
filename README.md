@@ -5,15 +5,13 @@ media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
 
-> **Status: Step 2 media probing.** The design, strict JSON config loader,
-> tests, CLI scaffold, and project-local development harness exist. Internal
-> primitives provide generic NFO parsing, surgical atomic streamdetails updates,
-> NFO-backed field/template rendering, safe cleanup, an ffprobe-compatible
-> process adapter, Kodi stream mapping, cache policies, and worker limiting.
-> Discovery, rename planning, and apply are not implemented yet. The binary
-> currently prints help or exits with an explicit "not implemented" error; it
-> cannot modify media. See [docs/DESIGN.md](docs/DESIGN.md) for the full contract
-> and implementation phases.
+> **Status: Step 3 direct file workflow.** The CLI now plans and applies exact
+> direct movie/episode renames from NFO, media, or extensionless basename inputs.
+> It supports dry-run, probe-cache updates, mandatory NFO sidecars, configured
+> companions, and collision-safe apply. Batch discovery and folder/season
+> workflows remain unimplemented and are rejected explicitly. See
+> [docs/DESIGN.md](docs/DESIGN.md) for the full contract and implementation
+> phases.
 
 ## Settled behavior
 
@@ -37,7 +35,7 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 - **Plan safety.** Missing fields, ambiguity, unsafe path components, source
   changes, and collisions produce errors rather than overwrites or guesses.
 
-## Planned command shape
+## Command shape
 
 ```bash
 # Config-selected operations across all configured roots.

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const DefaultPath = "config/config.json"
@@ -253,6 +254,10 @@ func (c *Config) Validate() error {
 	}
 	if c.Probe.TimeoutSeconds <= 0 {
 		return fmt.Errorf("probe.timeout_seconds must be positive")
+	}
+	const maxDuration = time.Duration(1<<63 - 1)
+	if c.Probe.TimeoutSeconds > int64(maxDuration/time.Second) {
+		return fmt.Errorf("probe.timeout_seconds is too large")
 	}
 	if c.Probe.Workers <= 0 {
 		return fmt.Errorf("probe.workers must be positive")
