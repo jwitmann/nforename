@@ -455,6 +455,11 @@ It detects:
 - sources or targets escaping their allowed parent/root;
 - source changes between planning and apply.
 
+A run assumes that other processes are not modifying the involved library paths.
+Do not populate or edit the same paths during a run. Planning/apply checks detect
+changes observed before a rename, but they are not cross-process locks and do not
+make a simultaneous third-party filesystem mutation transactional.
+
 Execution order within a title is:
 
 1. atomically update old-path NFOs required for probe caching;

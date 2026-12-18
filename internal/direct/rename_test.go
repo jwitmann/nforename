@@ -140,61 +140,6 @@ func TestPlanRenamesRejectsCollisions(t *testing.T) {
 	})
 }
 
-func TestRenameApplyRejectsTargetCreatedAtAtomicBoundary(t *testing.T) {
-	t.Parallel()
-
-	directory := t.TempDir()
-	source := writeDirectFile(t, directory, "source", "source")
-	target := filepath.Join(directory, "target")
-	plan, err := planRenames([]fileRename{{source: source, target: target}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.beforeRename = func() {
-		writeDirectFile(t, directory, "target", "late-unrelated")
-	}
-	if err := plan.apply(nil); err == nil {
-		t.Fatal("apply overwrote target created at atomic boundary")
-	}
-	if got := readDirectFile(t, source); got != "source" {
-		t.Error("source changed after rejected target")
-	}
-	if got := readDirectFile(t, target); got != "late-unrelated" {
-		t.Error("late unrelated target was overwritten")
-	}
-}
-
-func TestRenameApplyRejectsSourceReplacedAtAtomicBoundary(t *testing.T) {
-	t.Parallel()
-
-	directory := t.TempDir()
-	source := writeDirectFile(t, directory, "source", "validated-original")
-	external := filepath.Join(directory, "external")
-	target := filepath.Join(directory, "target")
-	plan, err := planRenames([]fileRename{{source: source, target: target}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.beforeRename = func() {
-		if err := os.Rename(source, external); err != nil {
-			t.Fatal(err)
-		}
-		writeDirectFile(t, directory, "source", "unvalidated-replacement")
-	}
-	if err := plan.apply(nil); err == nil {
-		t.Fatal("apply moved unvalidated replacement source")
-	}
-	if got := readDirectFile(t, external); got != "validated-original" {
-		t.Error("validated original changed")
-	}
-	if got := readDirectFile(t, source); got != "unvalidated-replacement" {
-		t.Error("replacement was not restored after rejected move")
-	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Error("unvalidated replacement remains at target")
-	}
-}
-
 func TestRenamePlanRejectsChangedSourceAndLateTarget(t *testing.T) {
 	t.Parallel()
 

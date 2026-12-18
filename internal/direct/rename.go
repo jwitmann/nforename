@@ -22,9 +22,8 @@ type fileState struct {
 }
 
 type renamePlan struct {
-	steps        []fileRename
-	sources      map[string]fileState
-	beforeRename func()
+	steps   []fileRename
+	sources map[string]fileState
 }
 
 // RenamePath is one source/target pair for structured collision inspection.
@@ -276,7 +275,7 @@ func (p *renamePlan) apply(onOperation func(int)) error {
 		return err
 	}
 	for _, step := range p.steps {
-		if err := applyRenameStep(step, p.sources, p.beforeRename); err != nil {
+		if err := applyRenameStep(step, p.sources); err != nil {
 			return err
 		}
 		if step.operation >= 0 && onOperation != nil {
@@ -286,7 +285,7 @@ func (p *renamePlan) apply(onOperation func(int)) error {
 	return nil
 }
 
-func applyRenameStep(step fileRename, sources map[string]fileState, beforeRename func()) error {
+func applyRenameStep(step fileRename, sources map[string]fileState) error {
 	info, err := renameSourceInfo(step)
 	if err != nil {
 		return fmt.Errorf("apply rename source %s: %w", step.source, err)
@@ -299,21 +298,8 @@ func applyRenameStep(step fileRename, sources map[string]fileState, beforeRename
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect rename target %s: %w", step.target, err)
 	}
-	if beforeRename != nil {
-		beforeRename()
-	}
-	if err := renameFileNoReplace(step.source, step.target); err != nil {
-		return fmt.Errorf("atomic no-replace rename %s to %s: %w", step.source, step.target, err)
-	}
-	movedInfo, err := renameStateInfo(step.target, step.directory)
-	if err != nil {
-		return fmt.Errorf("validate renamed target %s: %w", step.target, err)
-	}
-	if !sameRenameState(fileState{info: info, directory: step.directory}, movedInfo) {
-		if rollbackErr := renameFileNoReplace(step.target, step.source); rollbackErr != nil {
-			return fmt.Errorf("rename source %s changed at apply; rollback to source failed: %w", step.source, rollbackErr)
-		}
-		return fmt.Errorf("rename source %s changed at apply; unvalidated target was rolled back", step.source)
+	if err := os.Rename(step.source, step.target); err != nil {
+		return fmt.Errorf("rename %s to %s: %w", step.source, step.target, err)
 	}
 	return nil
 }
