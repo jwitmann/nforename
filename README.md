@@ -5,12 +5,14 @@ media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
 
-> **Status: step-0 bootstrap.** The design, strict JSON config loader, tests,
-> CLI scaffold, and project-local development harness exist. Probing, XML
-> updates, planning, and renaming are not implemented yet. The binary currently
-> prints help or exits with an explicit "not implemented" error; it cannot
-> modify media. See [docs/DESIGN.md](docs/DESIGN.md) for the full contract and
-> implementation phases.
+> **Status: Step 1 rendering/NFO primitives.** The design, strict JSON config
+> loader, tests, CLI scaffold, and project-local development harness exist.
+> Internal primitives now provide generic NFO parsing, surgical atomic
+> streamdetails updates, NFO-backed field/template rendering, and safe cleanup.
+> Probing, discovery, planning, and renaming are not implemented yet. The binary
+> currently prints help or exits with an explicit "not implemented" error; it
+> cannot modify media. See [docs/DESIGN.md](docs/DESIGN.md) for the full contract
+> and implementation phases.
 
 ## Settled behavior
 

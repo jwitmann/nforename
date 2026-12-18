@@ -27,11 +27,12 @@ The non-negotiable rules are:
    `fileinfo.streamdetails`; unrelated XML, TMM extensions, custom extensions,
    comments, watched state, and identifiers remain intact.
 
-**Current status: step 0 only.** The repository contains the canonical design,
-strict JSON configuration loader, CLI help/scaffold, package boundaries, and
-local development harness. XML editing, probing, rename planning, and apply are
-not implemented. Building and testing step 0 is not evidence that the product
-contract is fulfilled.
+**Current status: Step 1 primitives.** The repository contains the canonical
+design, strict JSON configuration loader, CLI help/scaffold, package boundaries,
+local development harness, generic NFO streamdetails editing, NFO-backed field
+and template rendering, and safe cleanup primitives. Probing, discovery, rename
+planning, and apply are not implemented. Building and testing these primitives
+is not evidence that the product contract is fulfilled.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -471,14 +472,14 @@ are not copied into fixtures because they can contain private/provider URL
 material. Tests never require ffprobe; a fake returns controlled JSON. Race,
 collision, dry-run, and failure-path tests are mandatory.
 
-### Step 0 — bootstrap (this change)
+### Step 0 — bootstrap (committed)
 
 - Go module and CLI help that explicitly rejects execution as unimplemented.
 - Strict config loader/defaults/validation and example drift tests.
 - Canonical docs, Makefile, private VCC Brain, VCC compaction, and local
   dev-framework configuration.
 
-### Step 1 — lossless-enough NFO and rendering primitives
+### Step 1 — lossless-enough NFO and rendering primitives (this change)
 
 - Generic XML parsing and surgical atomic streamdetails replacement.
 - Field resolver, aliases/indexes, formatter validation, and RE2/generic cleanup.

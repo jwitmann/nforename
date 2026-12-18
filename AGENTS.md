@@ -3,9 +3,12 @@
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
 
-Status: **step-0 bootstrap only**. The design, strict JSON config loader, CLI
-help/scaffold, tests, and local harness exist. Do not claim probing or renaming
-works until the corresponding design phases and acceptance workflows pass.
+Status: **Step 1 rendering/NFO primitives**. The design, strict JSON config
+loader, CLI help/scaffold, tests, local harness, generic NFO streamdetails
+editor, field/template renderer, and cleanup primitives exist. Probing,
+discovery, planning, and renaming remain unimplemented. Do not claim those
+workflows work until the corresponding design phases and acceptance workflows
+pass.
 
 ---
 
@@ -114,6 +117,9 @@ rename-tool/
 ├── cmd/rename-tool/          # Thin CLI; help-only step-0 main + tests
 ├── renamer/                  # Public importable core package seam
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests
+├── internal/nfo/             # Generic XML tree, surgical streamdetails updates
+├── internal/render/          # NFO field paths, aliases, and printf formatting
+├── internal/cleanup/         # Ordered RE2/generic cleanup and safe components
 ├── config/
 │   └── config.json.example   # Committed example; real config is gitignored
 ├── docs/DESIGN.md            # Canonical behavior and phased implementation
