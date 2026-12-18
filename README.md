@@ -8,8 +8,9 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 > **Status: Step 5 music-video file workflow.** The CLI supports direct and
 > configured batch movie/show renaming, movie/show folder operations, and exact
 > sidecar-based music-video file/companion renaming. Category extensions,
-> probing, dry-run, and collision isolation are shared. Standalone audio remains
-> unimplemented. See [docs/DESIGN.md](docs/DESIGN.md) for the full contract and
+> probing, dry-run, and collision isolation are shared. Standalone audio is out
+> of scope; audio streams in video remain supported. See
+> [docs/DESIGN.md](docs/DESIGN.md) for the full contract and
 > implementation phases.
 
 ## Settled behavior
@@ -71,7 +72,8 @@ The example declares movies, TV, and anime with their actual example roots and
 separate templates. Each category owns its `media_extensions` allowlist; there
 is no shared top-level extension list. Music-video categories support exact
 sidecar-based file/companion renaming without a Kodi music database. Standalone
-audio is not implemented.
+audio is out of scope because playlists and embedded tags are handled better by
+dedicated tag tools.
 
 A typical show filename template is:
 

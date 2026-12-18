@@ -31,8 +31,9 @@ The non-negotiable rules are:
 direct and configured batch movie/show workflows, movie/show folder operations,
 and file-focused music-video renaming with exact sidecars and companions.
 Category-owned extensions, probing, collision isolation, and dry-run are shared.
-Standalone audio remains unimplemented, and full revised-scope acceptance still
-requires final verification and read-only smoke evidence.
+Standalone audio is out of scope; audio streams inside video media remain
+supported. Full revised-scope acceptance still requires final verification and
+read-only smoke evidence.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -148,15 +149,20 @@ Category names are user-defined and unique. `kind` selects behavior:
 
 - `movie`: movie sidecar/container NFO and title-folder semantics;
 - `show`: `tvshow.nfo` plus episode sidecars; both TV and anime use this kind;
-- `musicvideo`: same-basename music-video NFO, without a Kodi database;
-- `audio`: same-basename audio NFO, without a Kodi database.
+- `musicvideo`: same-basename music-video NFO, without a Kodi database.
 
 The committed example declares separate `movies`, `tv`, and `anime` categories
 because their roots/templates differ. Each category owns its `media_extensions`
 allowlist; there is no shared top-level list, and direct/batch resolution uses
-only the selected category's extensions. Audio and music-video categories can be
-added with their own roots/extensions/templates; no old PHP tooling or Kodi music
-database is read. As with every kind, audio without an NFO is skipped.
+only the selected category's extensions. Music-video categories can be added
+with their own roots/extensions/templates; no old PHP tooling or Kodi music
+database is read.
+
+Standalone audio is deliberately out of scope: audio libraries are driven by
+playlists and embedded tags, which dedicated tag tools handle better than an
+NFO renamer. The legacy `audio` kind value remains accepted by the loader for
+compatibility, but it selects no workflow and is not a supported category kind.
+Audio streams inside video media remain fully supported.
 
 ### 4.3 Companion suffixes
 
@@ -305,7 +311,7 @@ and sample aspect ratio; this is arithmetic, not metadata identification. An
 unavailable value remains empty and any template referencing it fails clearly.
 
 A probe update inserts or replaces only the streamdetails collection under the
-current movie/episode/music-video/audio NFO root. Other `fileinfo` fields and
+current movie/episode/music-video NFO root. Other `fileinfo` fields and
 all unrelated XML remain. The XML representation preserves unknown elements,
 attributes, processing instructions, and comments rather than round-tripping
 through a lossy fixed struct.
@@ -328,8 +334,8 @@ ${movie.ratings.rating[0].value}
 ```
 
 The user-facing dot path addresses NFO XML as JSON-like content. Root contexts
-are `movie`, `tvshow`, `episodedetails`, `musicvideo`, and the actual preserved
-root for audio. Scalar element text is the value. Repeated elements require a
+are `movie`, `tvshow`, `episodedetails`, and `musicvideo`. Scalar element text
+is the value. Repeated elements require a
 zero-based index unless a documented shortcut says otherwise. Attributes are
 addressed with `@name` (for example `movie.uniqueid[0].@type`). Missing paths,
 out-of-range indexes, ambiguous unindexed repeated values, and empty values
