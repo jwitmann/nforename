@@ -151,7 +151,7 @@ Category names are user-defined and unique. `kind` selects behavior:
 - `show`: `tvshow.nfo` plus episode sidecars; both TV and anime use this kind;
 - `musicvideo`: same-basename music-video NFO, without a Kodi database.
 
-The committed example declares separate `movies`, `tv`, and `anime` categories
+The committed example declares separate `movies`, `tv`, `anime`, and `mv` categories
 because their roots/templates differ. Each category owns its `media_extensions`
 allowlist; there is no shared top-level list, and direct/batch resolution uses
 only the selected category's extensions. Music-video categories can be added

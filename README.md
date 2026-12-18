@@ -68,7 +68,7 @@ Copy the committed example, then edit the real gitignored file:
 cp config/config.json.example config/config.json
 ```
 
-The example declares movies, TV, and anime with their actual example roots and
+The example declares movies, TV, anime, and music videos with their actual example roots and
 separate templates. Each category owns its `media_extensions` allowlist; there
 is no shared top-level extension list. Music-video categories support exact
 sidecar-based file/companion renaming without a Kodi music database. Standalone

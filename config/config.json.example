@@ -69,6 +69,22 @@
         "season": {"replace": [], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
         "file": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false}
       }
+    },
+    {
+      "name": "mv",
+      "kind": "musicvideo",
+      "roots": ["/mnt/f/download/mv"],
+      "media_extensions": [".avi", ".mpg", ".mpeg", ".mkv", ".flv", ".m2v", ".mov", ".wmv", ".rmv", ".mp4", ".vob", ".asf", ".m4v"],
+      "templates": {
+        "folder": "",
+        "season": "",
+        "file": "${musicvideo.artist[0]}.${musicvideo.title}.${musicvideo.year}.${video.height}.${video.codec}.${audio.codec}"
+      },
+      "cleanup": {
+        "folder": {"replace": [], "space_replacement": "", "colon_replacement": "", "ascii_folding": false},
+        "season": {"replace": [], "space_replacement": "", "colon_replacement": "", "ascii_folding": false},
+        "file": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false}
+      }
     }
   ]
 }

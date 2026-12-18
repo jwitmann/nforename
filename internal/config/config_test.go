@@ -15,16 +15,16 @@ func TestExampleConfigLoads(t *testing.T) {
 	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
 		t.Errorf("example batch = %+v, want all operations", cfg.Batch)
 	}
-	if len(cfg.Categories) != 3 {
-		t.Fatalf("example categories = %d, want 3", len(cfg.Categories))
+	if len(cfg.Categories) != 4 {
+		t.Fatalf("example categories = %d, want 4", len(cfg.Categories))
 	}
 	for i, category := range cfg.Categories {
 		if len(category.MediaExtensions) == 0 {
 			t.Errorf("example category %d has no media allowlist", i)
 		}
 	}
-	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindShow || cfg.Categories[2].Kind != KindShow {
-		t.Errorf("example kinds = %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind)
+	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindShow || cfg.Categories[2].Kind != KindShow || cfg.Categories[3].Kind != KindMusicVideo {
+		t.Errorf("example kinds = %q, %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind, cfg.Categories[3].Kind)
 	}
 	if cfg.Categories[0].Templates.File != "${folder}.${video.height}.${video.codec}.${audio.codec}" {
 		t.Errorf("movie file naming pattern = %q, want folder alias without a duplicated year", cfg.Categories[0].Templates.File)
@@ -35,6 +35,43 @@ func TestExampleConfigLoads(t *testing.T) {
 	}
 	if cfg.Probe.Refresh != RefreshMissing || cfg.Probe.TimeoutSeconds != 60 || cfg.Probe.Workers != 2 {
 		t.Errorf("example probe = %+v", cfg.Probe)
+	}
+}
+
+func TestExampleMusicVideoCategory(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load("../../config/config.json.example")
+	if err != nil {
+		t.Fatalf("Load example: %v", err)
+	}
+	var mv *Category
+	for i := range cfg.Categories {
+		if cfg.Categories[i].Name == "mv" {
+			mv = &cfg.Categories[i]
+		}
+	}
+	if mv == nil {
+		t.Fatal("example has no mv category")
+	}
+	wantExtensions := []string{".avi", ".mpg", ".mpeg", ".mkv", ".flv", ".m2v", ".mov", ".wmv", ".rmv", ".mp4", ".vob", ".asf", ".m4v"}
+	if mv.Kind != KindMusicVideo || len(mv.Roots) != 1 || mv.Roots[0] != "/mnt/f/download/mv" {
+		t.Errorf("example mv identity/roots = %+v", mv)
+	}
+	if len(mv.MediaExtensions) != len(wantExtensions) {
+		t.Fatalf("example mv extensions = %v, want %v", mv.MediaExtensions, wantExtensions)
+	}
+	for i, extension := range wantExtensions {
+		if mv.MediaExtensions[i] != extension {
+			t.Errorf("example mv extension %d = %q, want %q", i, mv.MediaExtensions[i], extension)
+		}
+	}
+	if mv.Templates.Folder != "" || mv.Templates.Season != "" {
+		t.Errorf("example mv folder/season templates = %q/%q, want blank", mv.Templates.Folder, mv.Templates.Season)
+	}
+	wantFile := "${musicvideo.artist[0]}.${musicvideo.title}.${musicvideo.year}.${video.height}.${video.codec}.${audio.codec}"
+	if mv.Templates.File != wantFile {
+		t.Errorf("example mv file template = %q, want %q", mv.Templates.File, wantFile)
 	}
 }
 
