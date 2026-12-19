@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -112,10 +113,14 @@ type Category struct {
 	Cleanup         Cleanup   `json:"cleanup"`
 }
 
+// MaxCores bounds the configured read-only planning worker count.
+const MaxCores = 4096
+
 // Config mirrors config/config.json.example. Persisted numeric settings use
 // explicit int64 types.
 type Config struct {
 	CompanionSuffixes []string   `json:"companion_suffixes"`
+	Cores             int64      `json:"cores"`
 	Batch             Batch      `json:"batch"`
 	Probe             Probe      `json:"probe"`
 	Categories        []Category `json:"categories"`
@@ -125,6 +130,7 @@ type Config struct {
 // folder+season+file, and probing defaults to missing streamdetails only.
 func DefaultConfig() *Config {
 	return &Config{
+		Cores: int64(runtime.GOMAXPROCS(0)),
 		Batch: Batch{Folder: true, Season: true, File: true},
 		Probe: Probe{
 			Command:        []string{"ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"},
@@ -268,6 +274,12 @@ func validateJSONArray(decoder *json.Decoder, token json.Token, elementType refl
 func (c *Config) Validate() error {
 	if err := validateStrings("companion_suffixes", c.CompanionSuffixes, false); err != nil {
 		return err
+	}
+	if c.Cores <= 0 {
+		return fmt.Errorf("cores must be positive")
+	}
+	if c.Cores > MaxCores {
+		return fmt.Errorf("cores must not exceed %d", MaxCores)
 	}
 	if c.Probe.TimeoutSeconds <= 0 {
 		return fmt.Errorf("probe.timeout_seconds must be positive")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // CleanAbsolute converts path to a cleaned absolute path.
@@ -65,6 +66,7 @@ type cachedState struct {
 // final plan construction must use a fresh cache so source baselines and
 // target checks are captured at finalization.
 type Cache struct {
+	mu      sync.Mutex
 	entries map[string]cachedState
 }
 
@@ -78,11 +80,20 @@ func (c *Cache) Lstat(path string) (os.FileInfo, error) {
 	if c == nil {
 		return os.Lstat(path)
 	}
+	c.mu.Lock()
 	if cached, ok := c.entries[path]; ok {
+		c.mu.Unlock()
 		return cached.info, cached.err
 	}
+	c.mu.Unlock()
 	info, err := os.Lstat(path)
+	c.mu.Lock()
+	if existing, ok := c.entries[path]; ok {
+		c.mu.Unlock()
+		return existing.info, existing.err
+	}
 	c.entries[path] = cachedState{info: info, err: err}
+	c.mu.Unlock()
 	return info, err
 }
 

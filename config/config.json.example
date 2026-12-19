@@ -1,5 +1,6 @@
 {
   "companion_suffixes": [".srt", ".ass", ".ssa", ".sub", ".idx", "-poster.jpg", "-fanart.jpg", "-thumb.jpg", "-thumb.png"],
+  "cores": 4,
   "batch": {
     "folder": true,
     "season": true,

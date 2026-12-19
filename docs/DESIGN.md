@@ -116,14 +116,17 @@ extensions/category names/category kinds/roots, relative roots, and invalid prob
 are errors. Omitted fields retain defaults.
 
 Default batch selection is folder + season + file. Default probe policy is
-`missing`, with a 60-second per-file timeout and two probe workers. Example
-paths are examples only; code contains no hardcoded library roots.
+`missing`, with a 60-second per-file timeout and two probe workers. `cores`
+defaults to `runtime.GOMAXPROCS(0)` (valid `1..4096`) and bounds read-only
+planning workers. Example paths are examples only; code contains no hardcoded
+library roots.
 
 ### 4.2 Shape
 
 ```json
 {
   "companion_suffixes": [".srt", ".ass", "-poster.jpg", "-fanart.jpg"],
+  "cores": 4,
   "batch": {"folder": true, "season": true, "file": true},
   "probe": {
     "command": ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"],
@@ -161,6 +164,10 @@ paths are examples only; code contains no hardcoded library roots.
   ]
 }
 ```
+
+`cores` bounds concurrent read-only planning work (parallel NFO parsing and
+per-unit planning); it defaults to `runtime.GOMAXPROCS(0)` and is validated in
+`1..4096`. Probe concurrency remains separately bounded by `probe.workers`.
 
 Category names are user-defined and unique, and each supported kind may be
 configured at most once (one category per kind). `kind` selects behavior. Kind
@@ -512,7 +519,9 @@ credentials.
 Planning builds media-unit operations before writing. Invalid units are
 excluded with diagnostics; unrelated valid units may proceed. Cross-unit
 collisions exclude every involved unit. Exit status remains nonzero if any
-selected unit failed.
+selected unit failed. Read-only NFO loading and per-unit planning may run
+concurrently up to configured `cores`; results are collected in deterministic
+unit order and apply remains serial.
 
 The plan includes every NFO update, media rename, mandatory NFO sidecar rename,
 configured companion rename, season-folder rename, and title-folder rename.

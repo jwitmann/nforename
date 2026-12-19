@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"nforename/internal/cleanup"
 	"nforename/internal/config"
@@ -52,16 +53,16 @@ const (
 
 type directoryRead struct {
 	entries []os.DirEntry
-	names   map[string]os.DirEntry
 	err     error
 }
 
 // DirectoryCache reuses directory listings across units during one plan.
 type DirectoryCache struct {
+	mu      sync.Mutex
 	entries map[string]directoryRead
 }
 
-// NewDirectoryCache creates a cache for sequential planning calls.
+// NewDirectoryCache creates a cache for sequential or concurrent planning calls.
 func NewDirectoryCache() *DirectoryCache {
 	return &DirectoryCache{entries: make(map[string]directoryRead)}
 }
@@ -71,15 +72,20 @@ func (c *DirectoryCache) ReadDir(path string) ([]os.DirEntry, error) {
 	if c == nil {
 		return os.ReadDir(path)
 	}
+	c.mu.Lock()
 	if cached, ok := c.entries[path]; ok {
+		c.mu.Unlock()
 		return cached.entries, cached.err
 	}
+	c.mu.Unlock()
 	entries, err := os.ReadDir(path)
-	names := make(map[string]os.DirEntry, len(entries))
-	for _, entry := range entries {
-		names[entry.Name()] = entry
+	c.mu.Lock()
+	if existing, ok := c.entries[path]; ok {
+		c.mu.Unlock()
+		return existing.entries, existing.err
 	}
-	c.entries[path] = directoryRead{entries: entries, names: names, err: err}
+	c.entries[path] = directoryRead{entries: entries, err: err}
+	c.mu.Unlock()
 	return entries, err
 }
 
@@ -97,12 +103,16 @@ func (c *DirectoryCache) Lookup(directory, name string) (os.DirEntry, bool, erro
 		}
 		return nil, false, nil
 	}
-	if _, err := c.ReadDir(directory); err != nil {
+	entries, err := c.ReadDir(directory)
+	if err != nil {
 		return nil, false, err
 	}
-	cached := c.entries[directory]
-	entry, found := cached.names[name]
-	return entry, found, nil
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return entry, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 // UnitRequest supplies an already-associated media unit to the shared planner.

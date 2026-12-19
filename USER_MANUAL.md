@@ -200,6 +200,7 @@ nforename --config /etc/nforename.json --dry-run --file /path/to/Example.mkv
 
 Defaults:
 
+- `cores`: `runtime.GOMAXPROCS(0)` (available Go parallelism; valid range 1–4096)
 - `batch`: `folder`, `season`, and `file` all `true`
 - `probe.refresh`: `missing`
 - `probe.timeout_seconds`: `60`
@@ -212,6 +213,7 @@ Defaults:
 ```json
 {
   "companion_suffixes": [".srt", ".ass", "-poster.jpg", "-fanart.jpg"],
+  "cores": 4,
   "batch": {"folder": true, "season": true, "file": true},
   "probe": {
     "command": ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"],
@@ -252,6 +254,10 @@ Defaults:
 
 ### 5.3 Field summary
 
+- `cores`: positive integer (max 4096) bounding concurrent read-only planning
+  workers (parallel NFO loading and per-unit planning). Defaults to available Go
+  parallelism; omitted values use that default. Probe concurrency remains
+  controlled separately by `probe.workers`.
 - `companion_suffixes`: string list of configured companion suffixes; matching
   is case-sensitive and additional companions are opt-in.
 - `batch`: default operation selection when no operation flags are supplied.
@@ -444,6 +450,10 @@ Planning is read-only. Before writing, it resolves all units and validates:
   where required);
 - parent-directory changes (file renames stay in their existing parent);
 - source changes observed after reading/planning.
+
+Read-only NFO loading/parsing and per-unit planning may run concurrently up to
+the configured `cores`; diagnostics and operation collection remain in
+deterministic unit order. Applying operations is always serial.
 
 Source change checks compare file identity, mode, size, and modification time
 for media and other rename sources; NFO updates additionally compare source

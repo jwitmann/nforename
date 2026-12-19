@@ -17,6 +17,7 @@ import (
 	"nforename/internal/direct"
 	"nforename/internal/fsstate"
 	"nforename/internal/nfo"
+	"nforename/internal/parallel"
 	"nforename/internal/probe"
 	"nforename/internal/render"
 	"nforename/renamer"
@@ -340,15 +341,34 @@ func associate(root scanRoot, mediaPath string, directories *direct.DirectoryCac
 	return unit, nil
 }
 
+type parsedDocument struct {
+	document *nfo.Document
+	err      error
+}
+
 func (p *Planner) resolveAssociations(candidates []*candidate, selection Selection, diagnostics []renamer.Diagnostic) ([]*candidate, []renamer.Diagnostic) {
+	pathIndex := make(map[string]int, len(candidates))
+	paths := make([]string, 0, len(candidates))
+	for _, unit := range candidates {
+		if _, seen := pathIndex[unit.nfoPath]; !seen {
+			pathIndex[unit.nfoPath] = len(paths)
+			paths = append(paths, unit.nfoPath)
+		}
+	}
+	documents := make([]parsedDocument, len(paths))
+	parallel.ForEach(len(paths), parallel.Workers(p.Config.Cores, len(paths)), func(index int) {
+		document, err := nfo.ReadFile(paths[index])
+		documents[index] = parsedDocument{document: document, err: err}
+	})
 	accepted := make([]*candidate, len(candidates))
 	groups := make(map[string][]int)
 	for _, unit := range candidates {
-		document, err := nfo.ReadFile(unit.nfoPath)
-		if err != nil {
-			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
+		parsed := documents[pathIndex[unit.nfoPath]]
+		if parsed.err != nil {
+			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: parsed.err.Error()})
 			continue
 		}
+		document := parsed.document
 		if unit.association != direct.NFOSidecar && document.Root().Name.Local != "movie" {
 			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "unexpected NFO root " + document.Root().Name.Local})
 			continue
@@ -691,12 +711,16 @@ func episodeSeason(unit *candidate) (int64, error) {
 }
 
 func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache, directories *direct.DirectoryCache) error {
-	for _, unit := range candidates {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !unit.included {
-			continue
+	type outcome struct {
+		plan *direct.Plan
+		err  error
+	}
+	outcomes := make([]outcome, len(candidates))
+	workers := parallel.Workers(p.Config.Cores, len(candidates))
+	parallel.ForEach(len(candidates), workers, func(index int) {
+		unit := candidates[index]
+		if !unit.included || ctx.Err() != nil {
+			return
 		}
 		category := unit.category
 		if !selection.File {
@@ -716,12 +740,22 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 			Association: unit.association, FolderNFOBase: folderBase, FolderValue: folderValue,
 			Directories: directories, Paths: paths, Refresh: unit.refresh,
 		})
-		if err != nil {
-			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
+		outcomes[index] = outcome{plan: plan, err: err}
+	})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for index, unit := range candidates {
+		if !unit.included {
+			continue
+		}
+		result := outcomes[index]
+		if result.err != nil {
+			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: result.err.Error()})
 			unit.included = false
 			continue
 		}
-		unit.unitPlan = plan
+		unit.unitPlan = result.plan
 	}
 	return nil
 }

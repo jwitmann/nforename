@@ -12,6 +12,9 @@ func TestExampleConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load example: %v", err)
 	}
+	if cfg.Cores != 4 {
+		t.Errorf("example cores = %d, want 4", cfg.Cores)
+	}
 	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
 		t.Errorf("example batch = %+v, want all operations", cfg.Batch)
 	}
@@ -140,6 +143,9 @@ func TestLoadDefaultsSurviveOmittedFields(t *testing.T) {
 	if cfg.Probe.Refresh != RefreshNever || len(cfg.Probe.Command) != 0 {
 		t.Errorf("probe override = %+v", cfg.Probe)
 	}
+	if cfg.Cores <= 0 || cfg.Cores > MaxCores {
+		t.Errorf("default cores = %d, want positive bounded value", cfg.Cores)
+	}
 	if cfg.Probe.TimeoutSeconds != 60 || cfg.Probe.Workers != 2 {
 		t.Errorf("omitted probe defaults were not retained: %+v", cfg.Probe)
 	}
@@ -199,6 +205,9 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{name: "duplicate extension", mutate: func(c *Config) {
 			c.Categories = []Category{{Name: "x", Kind: KindMovie, MediaExtensions: []string{".mkv", ".MKV"}}}
 		}, wantErr: "duplicate"},
+		{name: "bad cores zero", mutate: func(c *Config) { c.Cores = 0 }, wantErr: "cores"},
+		{name: "bad cores negative", mutate: func(c *Config) { c.Cores = -1 }, wantErr: "cores"},
+		{name: "bad cores large", mutate: func(c *Config) { c.Cores = MaxCores + 1 }, wantErr: "cores"},
 		{name: "bad timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 0 }, wantErr: "timeout_seconds"},
 		{name: "overflow timeout", mutate: func(c *Config) { c.Probe.TimeoutSeconds = 9223372037 }, wantErr: "timeout_seconds"},
 		{name: "bad workers", mutate: func(c *Config) { c.Probe.Workers = 0 }, wantErr: "workers"},

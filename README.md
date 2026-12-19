@@ -141,6 +141,7 @@ errors. A missing selected config is an error for the CLI and library facade.
 
 Topics covered in the user manual:
 
+- `cores` — bounded read-only planning worker count (defaults to Go parallelism)
 - `companion_suffixes`
 - `batch` defaults
 - `probe` command, refresh policy, timeout, and worker limit
