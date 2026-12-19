@@ -362,6 +362,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 	groups := make(map[string]string)
 	invalidGroups := make(map[string]bool)
 	invalid := make(map[int]bool)
+	reported := make(map[int]bool)
 	for _, unit := range candidates {
 		if unit.titlePath == filepath.Clean(unit.categoryRoot) || unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
 			continue
@@ -370,6 +371,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 		if err != nil {
 			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
 			invalid[unit.id] = true
+			reported[unit.id] = true
 			continue
 		}
 		unit.folderName = name
@@ -385,7 +387,9 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 		}
 	}
 	for _, id := range sortedBoolKeys(invalid) {
-		*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: candidates[id].mediaPath, Message: "title-folder rendering is ambiguous"})
+		if !reported[id] {
+			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: candidates[id].mediaPath, Message: "title-folder rendering is ambiguous"})
+		}
 	}
 	for _, unit := range candidates {
 		if invalid[unit.id] {
@@ -473,7 +477,7 @@ func renderSeason(unit *candidate) (string, error) {
 
 func seasonName(candidates []*candidate, path string) string {
 	for _, unit := range candidates {
-		if unit.seasonPath == path {
+		if unit.included && unit.seasonPath == path && unit.seasonName != "" {
 			return unit.seasonName
 		}
 	}
@@ -558,10 +562,13 @@ func folderOperations(candidates []*candidate, selection Selection) (seasons, ti
 		owners := titleOwners[path]
 		name := ""
 		for _, unit := range candidates {
-			if unit.titlePath == path {
+			if unit.included && unit.titlePath == path && unit.folderName != "" {
 				name = unit.folderName
 				break
 			}
+		}
+		if name == "" {
+			continue
 		}
 		titles = append(titles, folderGroup{rename: direct.FolderRename{Source: path, Target: filepath.Join(filepath.Dir(path), name)}, owners: owners})
 	}

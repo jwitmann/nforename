@@ -544,6 +544,55 @@ func TestBatchSharedCompanionSourceIsolatesOwnersAndPreservesValidUnit(t *testin
 	}
 }
 
+func TestBatchTitleGroupUsesIncludedUnitName(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	group := filepath.Join(library, "Group")
+	if err := os.Mkdir(group, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, group, "A.nfo", `<movie><title></title></movie>`)
+	writeBatchFile(t, group, "A.mkv", "bad")
+	writeBatchFile(t, group, "B.nfo", `<movie><title>Good</title></movie>`)
+	writeBatchFile(t, group, "B.mkv", "good")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatalf("Plan aborted because an excluded unit supplied the group name: %v", err)
+	}
+	if len(plan.Diagnostics) != 1 {
+		t.Errorf("diagnostics = %+v, want one folder-render error without a duplicate ambiguity message", plan.Diagnostics)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 3 {
+		t.Errorf("operations = %+v, want valid media/NFO plus title-folder rename", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Good.mkv", "Good.nfo"} {
+		if _, err := os.Stat(filepath.Join(library, "Good", name)); err != nil {
+			t.Errorf("valid title unit did not reach final folder: %v", err)
+		}
+	}
+	if got := readBatchFile(t, filepath.Join(library, "Good", "A.mkv")); got != "bad" {
+		t.Error("invalid unit contents changed when its parent folder moved")
+	}
+}
+
+func TestSeasonNameIgnoresExcludedCandidates(t *testing.T) {
+	t.Parallel()
+
+	candidates := []*candidate{
+		{included: false, seasonPath: "/show/season", seasonName: "Wrong"},
+		{included: true, seasonPath: "/show/season", seasonName: "S01"},
+	}
+	if got := seasonName(candidates, "/show/season"); got != "S01" {
+		t.Errorf("seasonName = %q, want included candidate name S01", got)
+	}
+}
+
 func TestBatchInvalidFolderDiagnosticsAreRepeatable(t *testing.T) {
 	t.Parallel()
 
