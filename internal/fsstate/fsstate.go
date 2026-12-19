@@ -13,6 +13,10 @@ func RegularFile(path string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	return regularFileInfo(path, info)
+}
+
+func regularFileInfo(path string, info os.FileInfo) (os.FileInfo, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("%s is a symlink", path)
 	}
@@ -28,6 +32,10 @@ func Directory(path string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	return directoryInfo(path, info)
+}
+
+func directoryInfo(path string, info os.FileInfo) (os.FileInfo, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("%s is a symlink", path)
 	}
@@ -35,6 +43,55 @@ func Directory(path string) (os.FileInfo, error) {
 		return nil, fmt.Errorf("%s is not a directory", path)
 	}
 	return info, nil
+}
+
+type cachedState struct {
+	info os.FileInfo
+	err  error
+}
+
+// Cache reuses read-only stat results during intermediate planning lookups.
+// It must not be shared across writes or consulted by apply-time validation;
+// final plan construction must use a fresh cache so source baselines and
+// target checks are captured at finalization.
+type Cache struct {
+	entries map[string]cachedState
+}
+
+// NewCache creates an empty planning-only stat cache.
+func NewCache() *Cache {
+	return &Cache{entries: make(map[string]cachedState)}
+}
+
+// Lstat returns cached Lstat information or inspects path once.
+func (c *Cache) Lstat(path string) (os.FileInfo, error) {
+	if c == nil {
+		return os.Lstat(path)
+	}
+	if cached, ok := c.entries[path]; ok {
+		return cached.info, cached.err
+	}
+	info, err := os.Lstat(path)
+	c.entries[path] = cachedState{info: info, err: err}
+	return info, err
+}
+
+// RegularFile is the cached form of RegularFile.
+func (c *Cache) RegularFile(path string) (os.FileInfo, error) {
+	info, err := c.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	return regularFileInfo(path, info)
+}
+
+// Directory is the cached form of Directory.
+func (c *Cache) Directory(path string) (os.FileInfo, error) {
+	info, err := c.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	return directoryInfo(path, info)
 }
 
 // Same reports whether two file states represent the same unchanged file.

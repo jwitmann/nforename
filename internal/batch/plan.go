@@ -87,14 +87,15 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	p.probeUnits(ctx, candidates, selection, &diagnostics)
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
-	p.planUnits(ctx, candidates, selection, &diagnostics)
+	planningPaths := fsstate.NewCache()
+	p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths)
 	seasonGroups, titleGroups := folderOperations(candidates, selection)
 	included := make(map[int]bool, len(candidates))
 	for _, unit := range candidates {
 		included[unit.id] = unit.included
 	}
 	for {
-		collisions, err := collisionOwners(buildRenameOwners(candidates, seasonGroups, titleGroups, included))
+		collisions, err := collisionOwners(buildRenameOwners(candidates, seasonGroups, titleGroups, included), planningPaths)
 		if err != nil {
 			return nil, err
 		}
@@ -610,7 +611,7 @@ func episodeSeason(unit *candidate) (int64, error) {
 	return season, nil
 }
 
-func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) {
+func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache) {
 	directories := direct.NewDirectoryCache()
 	for _, unit := range candidates {
 		if !unit.included {
@@ -632,7 +633,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 			Category: category, MediaPath: unit.mediaPath, NFOPath: unit.nfoPath,
 			TitleFolder: filepath.Base(unit.titlePath), Document: unit.document, Documents: unit.documents,
 			Association: unit.association, FolderNFOBase: folderBase, FolderValue: folderValue,
-			Directories: directories, Refresh: unit.refresh,
+			Directories: directories, Paths: paths, Refresh: unit.refresh,
 		})
 		if err != nil {
 			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
@@ -747,14 +748,14 @@ func includedOwners(owners map[int]struct{}, included map[int]bool) map[int]stru
 	return result
 }
 
-func collisionOwners(operations []renameOwner) (map[int]struct{}, error) {
-	paths := make([]direct.RenamePath, 0, len(operations))
+func collisionOwners(operations []renameOwner, paths *fsstate.Cache) (map[int]struct{}, error) {
+	renames := make([]direct.RenamePath, 0, len(operations))
 	for _, rename := range operations {
-		paths = append(paths, direct.RenamePath{
+		renames = append(renames, direct.RenamePath{
 			Source: rename.operation.OldPath, Target: rename.operation.NewPath, Directory: rename.directory,
 		})
 	}
-	groups, err := direct.FindRenameCollisions(paths)
+	groups, err := direct.FindRenameCollisionsWithCache(renames, paths)
 	if err != nil {
 		return nil, err
 	}

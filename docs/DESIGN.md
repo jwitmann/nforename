@@ -282,7 +282,9 @@ companions); folder/season renaming is a batch operation.
 
 Music videos use an exact same-basename `<musicvideo>` NFO in direct and batch
 modes. Each NFO has exactly one associated media file; there is no container-NFO
-fallback or filename-based identity inference. The sidecar and configured
+fallback or filename-based identity inference. Multiple music videos may share
+a directory because they normally have no artwork/banner sidecar set; each file
+still requires its own exact same-basename NFO. The sidecar and configured
 companions follow the media basename. Generic `musicvideo` fields and the normal
 probe/streamdetails pipeline are supported.
 

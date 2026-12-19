@@ -90,6 +90,7 @@ type UnitRequest struct {
 	FolderNFOBase string
 	FolderValue   string
 	Directories   *DirectoryCache
+	Paths         *fsstate.Cache
 	// Refresh, when non-nil, is a probe result already computed by a batch
 	// prepass; unit planning then does not probe again.
 	Refresh *probe.RefreshResult
@@ -102,6 +103,7 @@ type mediaUnit struct {
 	titleFolder       string
 	companionSuffixes []string
 	directories       *DirectoryCache
+	paths             *fsstate.Cache
 	document          *nfo.Document
 	values            render.Values
 	association       NFOAssociation
@@ -144,6 +146,7 @@ func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, err
 		association:       request.Association,
 		folderNFOBase:     request.FolderNFOBase,
 		directories:       request.Directories,
+		paths:             request.Paths,
 		refresh:           request.Refresh,
 		values: render.Values{
 			Documents:      documents,
@@ -219,7 +222,7 @@ func planWithoutFileOperation(unit *mediaUnit) (*Plan, error) {
 			plan.fileRenames = []fileRename{{source: unit.nfoPath, target: target, operation: operation}}
 		}
 	}
-	renames, err := planRenames(plan.fileRenames)
+	renames, err := planRenamesWithCache(plan.fileRenames, unit.paths)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +377,7 @@ func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) 
 		addRename(companion.source, companion.target)
 	}
 	plan.fileRenames = renames
-	renameState, err := planRenames(renames)
+	renameState, err := planRenamesWithCache(renames, unit.paths)
 	if err != nil {
 		return nil, fmt.Errorf("plan direct renames for %s: %w", unit.mediaPath, err)
 	}
@@ -420,19 +423,23 @@ func CombinePlans(unitPlans []*Plan, seasonFolders, titleFolders []FolderRename)
 	for _, folder := range titleFolders {
 		appendRename(fileRename{source: folder.Source, target: folder.Target, directory: true}, &titles)
 	}
-	if _, err := planRenames(all); err != nil {
+	// Final plan validation always uses a fresh cache so the source baselines
+	// and target checks stored in the returned plan are captured at finalization,
+	// not reused from intermediate planning passes.
+	finalPaths := fsstate.NewCache()
+	if _, err := planRenamesWithCache(all, finalPaths); err != nil {
 		return nil, fmt.Errorf("validate combined rename collisions: %w", err)
 	}
 	var err error
-	combined.renames, err = planRenames(files)
+	combined.renames, err = planRenamesWithCache(files, finalPaths)
 	if err != nil {
 		return nil, err
 	}
-	combined.seasons, err = planRenames(seasons)
+	combined.seasons, err = planRenamesWithCache(seasons, finalPaths)
 	if err != nil {
 		return nil, err
 	}
-	combined.titles, err = planRenames(titles)
+	combined.titles, err = planRenamesWithCache(titles, finalPaths)
 	if err != nil {
 		return nil, err
 	}

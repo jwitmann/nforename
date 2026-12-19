@@ -179,6 +179,28 @@ func TestRenamePlanRejectsChangedSourceAndLateTarget(t *testing.T) {
 	})
 }
 
+func TestCombinePlansCapturesFreshSourceBaseline(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	source := writeDirectFile(t, directory, "source.mkv", "before")
+	target := filepath.Join(directory, "target.mkv")
+	unit := &Plan{fileRenames: []fileRename{{source: source, target: target}}}
+	if err := os.WriteFile(source, []byte("after-finalization"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	combined, err := CombinePlans([]*Plan{unit}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := combined.Apply(); err != nil {
+		t.Fatalf("Apply rejected source changed before final plan construction: %v", err)
+	}
+	if got := readDirectFile(t, target); got != "after-finalization" {
+		t.Fatalf("renamed content = %q, want final source state", got)
+	}
+}
+
 func TestFindRenameCollisionsPreservesCallerIndexes(t *testing.T) {
 	t.Parallel()
 

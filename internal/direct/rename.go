@@ -42,27 +42,39 @@ type RenameCollision struct {
 
 // FindRenameCollisions exposes the same source/target validation used by apply.
 func FindRenameCollisions(input []RenamePath) ([]RenameCollision, error) {
+	return FindRenameCollisionsWithCache(input, nil)
+}
+
+// FindRenameCollisionsWithCache is FindRenameCollisions using a planning-only
+// stat cache shared across a batch plan.
+func FindRenameCollisionsWithCache(input []RenamePath, cache *fsstate.Cache) ([]RenameCollision, error) {
 	renames := make([]fileRename, 0, len(input))
 	for i, rename := range input {
 		renames = append(renames, fileRename{source: rename.Source, target: rename.Target, directory: rename.Directory, inputIndex: i})
 	}
-	work, sources, collisions, err := prepareRenameSources(renames)
+	work, sources, collisions, err := prepareRenameSources(renames, cache)
 	if err != nil {
 		return nil, err
 	}
-	return append(collisions, targetCollisions(work, sources)...), nil
+	return append(collisions, targetCollisions(work, sources, cache)...), nil
 }
 
 func planRenames(input []fileRename) (*renamePlan, error) {
+	return planRenamesWithCache(input, nil)
+}
+
+// planRenamesWithCache validates one rename set using an intermediate planning
+// cache. Final plans must call it with a fresh cache (or nil).
+func planRenamesWithCache(input []fileRename, cache *fsstate.Cache) (*renamePlan, error) {
 	renames := append([]fileRename(nil), input...)
 	for i := range renames {
 		renames[i].inputIndex = i
 	}
-	work, sources, collisions, err := prepareRenameSources(renames)
+	work, sources, collisions, err := prepareRenameSources(renames, cache)
 	if err != nil {
 		return nil, err
 	}
-	collisions = append(collisions, targetCollisions(work, sources)...)
+	collisions = append(collisions, targetCollisions(work, sources, cache)...)
 	if len(collisions) != 0 {
 		return nil, fmt.Errorf("%s", collisions[0].Reason)
 	}
@@ -73,7 +85,7 @@ func planRenames(input []fileRename) (*renamePlan, error) {
 	return &renamePlan{steps: steps, sources: sources}, nil
 }
 
-func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileState, []RenameCollision, error) {
+func prepareRenameSources(input []fileRename, cache *fsstate.Cache) ([]fileRename, map[string]fileState, []RenameCollision, error) {
 	sources := make(map[string]fileState)
 	var work []fileRename
 	var collisions []RenameCollision
@@ -94,7 +106,7 @@ func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileStat
 		if filepath.Dir(rename.source) != filepath.Dir(rename.target) {
 			return nil, nil, nil, fmt.Errorf("rename %s to %s changes parent directory", rename.source, rename.target)
 		}
-		info, err := renameSourceInfo(rename)
+		info, err := renameSourceInfoCached(rename, cache)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("rename source: %w", err)
 		}
@@ -109,7 +121,7 @@ func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileStat
 	return work, sources, collisions, nil
 }
 
-func targetCollisions(work []fileRename, sources map[string]fileState) []RenameCollision {
+func targetCollisions(work []fileRename, sources map[string]fileState, cache *fsstate.Cache) []RenameCollision {
 	var collisions []RenameCollision
 	targetOwners := make(map[string]int, len(work))
 	for _, rename := range work {
@@ -120,15 +132,15 @@ func targetCollisions(work []fileRename, sources map[string]fileState) []RenameC
 		targetOwners[key] = rename.inputIndex
 	}
 	for _, rename := range work {
-		if err := validatePlannedTarget(rename, sources); err != nil {
+		if err := validatePlannedTarget(rename, sources, cache); err != nil {
 			collisions = append(collisions, RenameCollision{Operations: []int{rename.inputIndex}, Reason: err.Error()})
 		}
 	}
 	return collisions
 }
 
-func validatePlannedTarget(rename fileRename, sources map[string]fileState) error {
-	info, err := os.Lstat(rename.target)
+func validatePlannedTarget(rename fileRename, sources map[string]fileState, cache *fsstate.Cache) error {
+	info, err := cache.Lstat(rename.target)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -311,6 +323,13 @@ func applyRenameStep(step fileRename, sources map[string]fileState) error {
 
 func renameSourceInfo(rename fileRename) (os.FileInfo, error) {
 	return renameStateInfo(rename.source, rename.directory)
+}
+
+func renameSourceInfoCached(rename fileRename, cache *fsstate.Cache) (os.FileInfo, error) {
+	if rename.directory {
+		return cache.Directory(rename.source)
+	}
+	return cache.RegularFile(rename.source)
 }
 
 func renameStateInfo(path string, directory bool) (os.FileInfo, error) {

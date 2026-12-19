@@ -29,6 +29,33 @@ func TestMusicVideoBatchRejectsWrongNFORoot(t *testing.T) {
 	}
 }
 
+func TestMusicVideoBatchAllowsMultipleFilesInOneFolder(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	for _, item := range []struct{ stem, title string }{{"OldA", "First"}, {"OldB", "Second"}} {
+		writeBatchFile(t, library, item.stem+".nfo", `<musicvideo><title>`+item.title+`</title></musicvideo>`)
+		writeBatchFile(t, library, item.stem+".mkv", item.title)
+	}
+	cfg := batchConfig(library, config.KindMusicVideo, "", "", `${musicvideo.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 4 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want two MV pairs", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"First.mkv", "First.nfo", "Second.mkv", "Second.nfo"} {
+		if _, err := os.Stat(filepath.Join(library, name)); err != nil {
+			t.Errorf("expected %s: %v", name, err)
+		}
+	}
+}
+
 func TestMusicVideoBatchUsesExactSidecarsAndCategoryExtensions(t *testing.T) {
 	t.Parallel()
 
