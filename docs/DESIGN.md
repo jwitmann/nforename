@@ -37,6 +37,16 @@ Standalone audio is out of scope; audio streams inside video media remain
 supported. Full revised-scope acceptance still requires final verification and
 read-only smoke evidence.
 
+**Target model (agreed 2026-12-19, not yet implemented):** rename-tool is a
+renamer, not a library manager. Kind comes from the mandatory NFO
+(`movie`/`tv`/`mv`); `tv` covers all episodics (TV and anime alike). Any explicit
+direct or batch path is accepted — configured roots are **not** a gate. They are
+only default scan targets for bare `--batch`. Category selection is by kind
+(one configured category per kind), and containment is bounded by the explicit
+input path rather than a configured library root. The sections below describe
+current behavior except where they repeat this target model; the root-gating
+rules in §5.4 and §9 are superseded by it.
+
 ## 2. Reference behavior without runtime coupling
 
 tinyMediaManager is the functional reference for independent folder, season,
@@ -150,17 +160,24 @@ paths are examples only; code contains no hardcoded library roots.
 }
 ```
 
-Category names are user-defined and unique. `kind` selects behavior:
+Category names are user-defined and unique. `kind` selects behavior. Target
+model: kind is read from the mandatory NFO and selects the single category
+configured for that kind (one category per kind). Supported kinds:
 
 - `movie`: movie sidecar/container NFO and title-folder semantics;
-- `show`: `tvshow.nfo` plus episode sidecars; both TV and anime use this kind;
+- `tv`: episodics — TV and anime alike; `tvshow.nfo` plus episode sidecars
+  (config kind `show` is the current spelling and becomes `tv`);
 - `musicvideo`: same-basename music-video NFO, without a Kodi database.
 
-The committed example declares separate `movies`, `tv`, `anime`, and `mv` categories
-because their roots/templates differ. Each category owns its `media_extensions`
-allowlist; there is no shared top-level list, and direct/batch resolution uses
-only the selected category's extensions. Music-video categories can be added
-with their own roots/extensions/templates; no old PHP tooling or Kodi music
+The example's separate `tv` and `anime` categories collapse into one episodic
+category under the target model; the distinction was only ever a template/root
+grouping, not a behavioral kind.
+
+Configured roots are default scan targets for bare `--batch`, not a registry of
+libraries the tool is limited to. Any explicit path is valid input; a path
+outside configured roots is not an error. Each category owns its
+`media_extensions` allowlist; there is no shared top-level list, and resolution
+uses the selected kind category's extensions. No old PHP tooling or Kodi music
 database is read.
 
 Standalone audio is deliberately out of scope: audio libraries are driven by
@@ -238,7 +255,11 @@ must agree on its season number.
 
 ### 5.4 Direct file resolution
 
-`--file` accepts:
+`--file` accepts any path — no configured-root requirement (target model; the
+current code still gates direct inputs to configured roots). The NFO supplies
+the kind, which selects the category's templates/extensions.
+
+Accepted forms:
 
 - an NFO path: use that exact NFO and find exactly one same-basename media file
   with a configured extension;
@@ -449,10 +470,11 @@ explicitly selected operations run. With none, `batch` config selects them.
 A selected operation whose category template is blank is a no-op. If every
 selected template is blank, the command succeeds with a no-action summary.
 
-An optional batch root must be a configured root or a descendant of exactly
-one configured category root; longest-root matching and overlap deduplication
-are deterministic. A path outside configured roots is an error, not a new
-implicit library/category.
+An optional batch root is **any path** (target model): it is scanned directly,
+with containment bounded by that root. Configured roots are used only when
+`--batch` is given without a root argument. The previous rule — requiring the
+root to be configured or a descendant of one — is superseded; longest-root
+category selection is replaced by kind-from-NFO selection.
 
 Usage/config errors exit 2. Successful complete/no-op runs exit 0. A run with
 any item/plan/apply failure exits 1 after reporting independent successful

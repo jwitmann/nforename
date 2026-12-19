@@ -60,6 +60,11 @@ explicit operation flags override that selection. In batch mode `--file` is a
 boolean operation selector and the optional root is positional; without
 `--batch`, `--file` takes the direct input path.
 
+Target model (agreed, not yet implemented): any explicit direct or batch path
+is accepted — configured roots are only default scan targets for bare `--batch`,
+not a gate. Kind is read from the mandatory NFO: `movie`, `tv` (all episodics,
+TV and anime alike), or `mv`.
+
 ## Library usage
 
 The root `renametool` package wraps the internal planners. Planning writes
