@@ -246,7 +246,7 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 		unit.values.Documents["tvshow"] = showDocument
 		unit.values.Documents["episodedetails"] = document
 	default:
-		return nil, fmt.Errorf("direct kind %q is reserved for a later phase", category.Kind)
+		return nil, fmt.Errorf("direct kind %q is out of scope", category.Kind)
 	}
 	unit.values.ExistingFolder = unit.titleFolder
 	return unit, nil

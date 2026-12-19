@@ -295,6 +295,27 @@ func TestBatchProbesBeforeFolderRenderingOnce(t *testing.T) {
 	}
 }
 
+func TestBatchFileOnlyFolderAliasIsCleaned(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>Title</title><year>2025</year><fileinfo><streamdetails><video><height>1080</height></video></streamdetails></fileinfo></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}.(${movie.year})`, "", `${folder}.${video.height}`)
+	cfg.Categories[0].Cleanup.Folder.Replace = []config.Replacement{{Pattern: `\.\(\d{4}\)`, With: ""}}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Title.1080.mkv")); err != nil {
+		t.Errorf("file-only folder alias did not use the cleaned final folder name: %v", err)
+	}
+}
+
 func TestBatchFolderAliasMatchesProbedFolderUnderRefreshAlways(t *testing.T) {
 	t.Parallel()
 
@@ -404,6 +425,48 @@ func TestBatchRejectsSharedContainerNFOWithoutBlockingValidUnits(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(valid, "Valid.mkv")); err != nil {
 		t.Errorf("independent valid unit did not apply: %v", err)
+	}
+}
+
+func TestBatchNestedAudioRootInsideActiveRootIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	nested := filepath.Join(library, "audio")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, nested, "Old.nfo", `<movie><title>Ignored</title></movie>`)
+	writeBatchFile(t, nested, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories = append(cfg.Categories, config.Category{
+		Name: "audio", Kind: config.KindAudio, Roots: []string{nested},
+		MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}`},
+	})
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("diagnostics/operations = %+v/%+v, want nested audio category skipped silently", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+}
+
+func TestBatchExplicitAudioCategoryRootIsNoOp(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeBatchFile(t, root, "Old.nfo", `<movie><title>Ignored</title></movie>`)
+	writeBatchFile(t, root, "Old.mkv", "media")
+	cfg := batchConfig(root, config.KindAudio, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), root, Selection{File: true})
+	if err != nil {
+		t.Fatalf("Plan error = %v, want audio category to be an inert no-op", err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("diagnostics/operations = %+v/%+v, want inert audio category", plan.Diagnostics, plan.UnitPlan.Core.Operations)
 	}
 }
 

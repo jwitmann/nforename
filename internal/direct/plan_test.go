@@ -288,6 +288,19 @@ func TestPlanDirectUsesLongestCategoryAllowlistAcrossOverlap(t *testing.T) {
 	}
 }
 
+func TestDirectAudioKindIsOutOfScope(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeDirectFile(t, root, "Old.nfo", `<movie><title>Ignored</title></movie>`)
+	media := writeDirectFile(t, root, "Old.mkv", "media")
+	cfg := directConfig(root, config.KindAudio, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	if _, err := planner.Plan(context.Background(), media); err == nil || !strings.Contains(err.Error(), "out of scope") {
+		t.Fatalf("Plan error = %v, want out-of-scope error", err)
+	}
+}
+
 func TestPlanBlankTemplateIsNoOpWithoutProber(t *testing.T) {
 	t.Parallel()
 

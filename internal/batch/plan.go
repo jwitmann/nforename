@@ -129,6 +129,9 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 		if err != nil {
 			return nil, nil, err
 		}
+		if !supportedKind(category.Kind) {
+			return nil, nil, nil
+		}
 		if _, err := fsstate.Directory(absolute); err != nil {
 			return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
 		}
@@ -186,6 +189,9 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: err.Error()})
 				return nil
 			}
+			if !supportedKind(category.Kind) {
+				return nil
+			}
 			if !direct.IsMediaExtension(filepath.Ext(path), category.MediaExtensions) {
 				return nil
 			}
@@ -238,7 +244,7 @@ func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[strin
 			unit.seasonPath = existingSeason(unit.showRoot, filepath.Dir(mediaPath))
 		}
 	default:
-		err = fmt.Errorf("kind %s is reserved for a later phase", root.category.Kind)
+		err = fmt.Errorf("kind %s is out of scope", root.category.Kind)
 	}
 	if err != nil {
 		kind := renamer.DiagnosticError
