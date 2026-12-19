@@ -52,7 +52,6 @@ echo "==> Running validation..."
 make check
 make test
 make lint-md
-make build
 
 echo ""
 echo "==> Bumping VERSION to ${NEW_VERSION}..."
@@ -61,6 +60,10 @@ printf '%s\n' "$NEW_VERSION" > VERSION
 echo ""
 echo "==> Generating changelog..."
 ./scripts/changelog.sh "$PREV_TAG" "$NEW_VERSION"
+
+echo ""
+echo "==> Building release version..."
+make build
 
 echo ""
 echo "==> Committing and tagging..."

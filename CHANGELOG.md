@@ -5,6 +5,12 @@
 Generated from commit subjects (`scripts/changelog.sh`).
 Single source: each tag's section is also used as the GitHub release notes.
 
+## [v0.1.1] - 2026-12-19
+
+### Features
+
+- add cores config and parallelize read-only planning ([`b6360d4`](https://github.com/jwitmann/nforename/commit/b6360d46cb03457be69ead43c7fc277130d7c6e9))
+
 ## [v0.1.0] - 2026-12-19
 
 ### Features
