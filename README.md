@@ -38,8 +38,9 @@ supported.
 ## Quick start
 
 ```bash
-# Build bin/nforename
+# Build bin/nforename and check its version
 make build
+./bin/nforename --version
 
 # Create your runtime configuration from the committed example
 cp config/config.json.example config/config.json
@@ -73,6 +74,7 @@ Operate on one media unit:
 
 ```text
 nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename --version
 ```
 
 - Exactly one positional file-or-directory path is required.
@@ -153,6 +155,7 @@ Topics covered in the user manual:
 
 - [USER_MANUAL.md](USER_MANUAL.md) — complete user guide for CLI and config
 - [API.md](API.md) — Go library API reference and examples
+- [CHANGELOG.md](CHANGELOG.md) — generated release history
 - [docs/DESIGN.md](docs/DESIGN.md) — canonical behavior contract and design
 - [docs/REVIEW-2026-12-19.md](docs/REVIEW-2026-12-19.md) — design-review
   findings and resolution status
@@ -177,3 +180,29 @@ make clean      # remove bin/
 
 Tests use synthetic fixtures in temporary directories, fake probers, and no
 network access or real media libraries.
+
+## Releases
+
+`VERSION` is the release version source of truth; `make build` embeds it via
+ldflags and `nforename --version` prints it.
+
+- Release tags are annotated `vMAJOR.MINOR.PATCH`.
+- The initial release is tagged `v0.1.0` with a seeded changelog section.
+- For subsequent releases, run the release helper from a clean tree:
+
+```bash
+make release BUMP=patch   # or minor/major; runs check/test/lint-md/build
+```
+
+`scripts/release.sh` validates the tree, bumps `VERSION`, prepends the release
+section to `CHANGELOG.md`, commits `Release vX.Y.Z`, and creates the annotated
+tag locally. It never pushes.
+
+Pushing a `v*` tag triggers `.github/workflows/ci.yml`, which validates the
+tree, builds Linux/Darwin/Windows binaries, and creates/updates the GitHub
+release using that version's `CHANGELOG.md` section as release notes.
+
+Changelog entries are generated from commit subjects by
+`scripts/changelog.sh` (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, and
+other subjects grouped under Other). `scripts/changelog.sh --backfill`
+reconstructs `CHANGELOG.md` from all `v*` tags.

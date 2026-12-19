@@ -1,10 +1,11 @@
 # nforename Makefile — canonical build, test, and lint wrappers.
 
-.PHONY: help build run quick test test-fast clean lint lint-md fmt vet check
+.PHONY: help build run quick test test-fast clean lint lint-md fmt vet check release
 
+VERSION=$(shell tr -d '[:space:]' < VERSION)
 BINARY=bin/nforename
 MAIN_PKG=./cmd/nforename
-LDFLAGS=-s -w
+LDFLAGS=-s -w -X main.version=$(VERSION)
 BUILD_FLAGS=-trimpath
 
 .DEFAULT_GOAL := help
@@ -81,3 +82,7 @@ vet:
 ## check: Run vet, tests, and linters
 check: vet test-fast lint
 	@echo "✅ All checks passed"
+
+## release: Run release.sh [patch|minor|major]
+release:
+	./scripts/release.sh $(BUMP)

@@ -454,7 +454,12 @@ cause a visible error; the tool does not silently invent another title.
 
 ```text
 nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename --version
 ```
+
+`--version` prints `nforename <version>` and exits 0 without loading
+configuration. The build embeds the repository `VERSION` file through ldflags;
+unversioned development builds print `dev`.
 
 Exactly one positional file-or-directory path is required. All flags are
 booleans and independent of the positional path:

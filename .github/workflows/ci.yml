@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race ./...
+
+      - name: Build
+        run: make build
+
+      - name: Lint Markdown
+        run: make lint-md
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify tag matches VERSION
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "VERSION v${version} does not match tag ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+
+      - name: Build release binaries
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          rm -rf dist
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            package="nforename_${GITHUB_REF_NAME}_${goos}_${goarch}"
+            binary="nforename"
+            if [ "$goos" = "windows" ]; then
+              binary="nforename.exe"
+            fi
+            mkdir -p "dist/${package}"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -trimpath -ldflags "-s -w -X main.version=${version}" \
+              -o "dist/${package}/${binary}" ./cmd/nforename
+            if [ "$goos" = "windows" ]; then
+              (cd dist && zip -qr "${package}.zip" "${package}")
+            else
+              (cd dist && tar -czf "${package}.tar.gz" "${package}")
+            fi
+            rm -rf "dist/${package}"
+          done
+
+      - name: Extract CHANGELOG section
+        run: |
+          awk -v tag="$GITHUB_REF_NAME" \
+            'index($0, "## [" tag "]") == 1 {flag=1; next} /^## \[/ {flag=0} flag' \
+            CHANGELOG.md > release-notes.md
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -s release-notes.md ]; then
+            notes_args="--notes-file release-notes.md"
+          else
+            notes_args="--generate-notes"
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # shellcheck disable=SC2086
+            gh release edit "$GITHUB_REF_NAME" $notes_args
+          else
+            # shellcheck disable=SC2086
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "$GITHUB_REF_NAME" $notes_args
+          fi

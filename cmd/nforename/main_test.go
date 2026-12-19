@@ -22,6 +22,21 @@ func TestRunHelp(t *testing.T) {
 	}
 }
 
+func TestRunVersion(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--version"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("version code = %d, stderr = %q", code, stderr.String())
+	}
+	if got, want := strings.TrimSpace(stdout.String()), "nforename "+version; got != want {
+		t.Fatalf("version output = %q, want %q", got, want)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("version stderr = %q, want empty", stderr.String())
+	}
+}
+
 func TestRunOutputFailure(t *testing.T) {
 	if code := run([]string{"--help"}, failingWriter{}, io.Discard); code != 1 {
 		t.Errorf("help write failure code = %d, want 1", code)

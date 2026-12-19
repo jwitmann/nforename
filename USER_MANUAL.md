@@ -108,6 +108,7 @@ no explicit root.
 
 ```text
 nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename --version
 ```
 
 Flags are boolean except `--config`:
@@ -116,6 +117,7 @@ Flags are boolean except `--config`:
 |---|---|
 | `--config path` | Configuration file path (default `config/config.json`) |
 | `--dry-run` | Perform reads/probes and print the plan; write nothing |
+| `--version` | Print `nforename <version>` and exit without loading config |
 | `--batch` | Force batch mode (a directory path already infers batch) |
 | `--folder` | Select title/show folder rename operation |
 | `--season` | Select existing season-folder rename operation |

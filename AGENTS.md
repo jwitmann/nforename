@@ -94,6 +94,7 @@ make lint       # golangci-lint + gocyclo -over 25 + dupl -t 100
 make fmt        # gofumpt
 make lint-md    # markdownlint-cli2
 make clean      # remove bin/
+make release BUMP=patch   # validate, bump VERSION, update CHANGELOG, commit + annotated tag
 ```
 
 After Go changes run `make build` during iteration and the full `make check`
@@ -129,6 +130,10 @@ nforename/
 ├── internal/cleanup/         # Ordered RE2/generic cleanup and safe components
 ├── config/
 │   └── config.json.example   # Committed example; real config is gitignored
+├── scripts/                  # release.sh and commit-driven changelog.sh
+├── .github/workflows/        # CI validation and tag-triggered GitHub release
+├── CHANGELOG.md              # Generated release history
+├── VERSION                   # Release version source of truth
 ├── docs/DESIGN.md            # Canonical behavior and phased implementation
 ├── Makefile                  # Canonical verification/build wrappers
 ├── go.mod                    # module nforename, Go 1.25, stdlib only

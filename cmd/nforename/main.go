@@ -19,6 +19,7 @@ const helpText = `nforename — deterministic Kodi-compatible NFO media renamer
 
 Usage:
   nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+  nforename --version
 
 One positional file-or-directory path is required.
   directory path   batch-scan that directory (or use --batch with a path)
@@ -26,6 +27,8 @@ One positional file-or-directory path is required.
 Flags are boolean operation/level selectors: --folder, --season, --file.
 With no operation flags, configured batch defaults apply.
 `
+
+var version = "dev"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -47,8 +50,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	folder := flags.Bool("folder", false, "folder operation")
 	season := flags.Bool("season", false, "season operation")
 	file := flags.Bool("file", false, "file operation")
+	showVersion := flags.Bool("version", false, "print version and exit")
 	if code, ok := parseArgs(flags, args, stdout, stderr); !ok {
 		return code
+	}
+	if *showVersion {
+		if _, err := fmt.Fprintf(stdout, "nforename %s\n", version); err != nil {
+			return 1
+		}
+		return 0
 	}
 	positional := flags.Args()
 	mode, err := resolveMode(*batchMode, positional)
