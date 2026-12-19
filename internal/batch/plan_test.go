@@ -595,6 +595,37 @@ func TestBatchSeasonDisagreementRejectsWholeSeasonGroup(t *testing.T) {
 	}
 }
 
+func TestBatchNumericSeasonDisagreementRejectsDespiteSameRenderedName(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	show := filepath.Join(library, "Show")
+	season := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	for _, test := range []struct{ stem, season string }{{"A", "1"}, {"B", "2"}} {
+		writeBatchFile(t, season, test.stem+".nfo", `<episodedetails><season>`+test.season+`</season><episode>1</episode></episodedetails>`)
+		writeBatchFile(t, season, test.stem+".mkv", test.stem)
+	}
+	cfg := batchConfig(library, config.KindShow, "", "Constant", "")
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Season: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 2 || len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("diagnostics/operations = %+v/%+v, want whole season group rejected for differing season numbers", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(season); err != nil {
+		t.Errorf("disagreeing season folder was renamed: %v", err)
+	}
+}
+
 func TestBatchOverlappingRootsProcessMediaOnce(t *testing.T) {
 	t.Parallel()
 

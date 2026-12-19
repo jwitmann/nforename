@@ -57,6 +57,7 @@ type candidate struct {
 	association  direct.NFOAssociation
 	folderName   string
 	seasonName   string
+	seasonNumber int64
 	unitPlan     *direct.Plan
 	included     bool
 }
@@ -449,6 +450,7 @@ func (p *Planner) prepareSeasons(candidates []*candidate, selection Selection, d
 		return
 	}
 	groups := make(map[string]string)
+	seasonNumbers := make(map[string]int64)
 	invalidGroups := make(map[string]bool)
 	reported := make(map[int]bool)
 	for _, unit := range candidates {
@@ -467,7 +469,12 @@ func (p *Planner) prepareSeasons(candidates []*candidate, selection Selection, d
 			invalidGroups[unit.seasonPath] = true
 			continue
 		}
+		if number, exists := seasonNumbers[unit.seasonPath]; exists && number != unit.seasonNumber {
+			invalidGroups[unit.seasonPath] = true
+			continue
+		}
 		groups[unit.seasonPath] = name
+		seasonNumbers[unit.seasonPath] = unit.seasonNumber
 	}
 	for _, unit := range candidates {
 		if !invalidGroups[unit.seasonPath] {
@@ -481,9 +488,11 @@ func (p *Planner) prepareSeasons(candidates []*candidate, selection Selection, d
 }
 
 func renderSeason(unit *candidate) (string, error) {
-	if _, err := episodeSeason(unit); err != nil {
+	number, err := episodeSeason(unit)
+	if err != nil {
 		return "", err
 	}
+	unit.seasonNumber = number
 	values := render.Values{Documents: unit.documents, Media: unit.document, ExistingFolder: filepath.Base(unit.titlePath)}
 	if render.UsesFolderAlias(unit.category.Templates.Season) {
 		folderValue := unit.folderName
