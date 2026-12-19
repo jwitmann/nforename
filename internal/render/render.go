@@ -242,15 +242,14 @@ func resolveStreamPath(path []pathSegment, values Values) (string, error) {
 	if values.Media == nil || values.Media.Root() == nil {
 		return "", fmt.Errorf("stream shortcut requires a current media NFO")
 	}
-	fileinfos := values.Media.Root().ChildrenNamed("fileinfo")
-	if len(fileinfos) != 1 {
+	if _, exists, err := values.Media.FileInfo(); err != nil || !exists {
 		return "", fmt.Errorf("stream shortcut requires exactly one fileinfo element")
 	}
-	details := fileinfos[0].ChildrenNamed("streamdetails")
-	if len(details) != 1 {
+	details, exists, err := values.Media.StreamDetails()
+	if err != nil || !exists {
 		return "", fmt.Errorf("stream shortcut requires exactly one streamdetails element")
 	}
-	streams := details[0].ChildrenNamed(path[0].name)
+	streams := details.ChildrenNamed(path[0].name)
 	first, err := selectOne(streams, path[0], true)
 	if err != nil {
 		return "", err

@@ -184,11 +184,10 @@ func (p *Planner) planResolved(ctx context.Context, candidates []*candidate, sel
 
 func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []renamer.Diagnostic, error) {
 	if input != "" {
-		absolute, err := filepath.Abs(input)
+		absolute, err := fsstate.CleanAbsolute(input)
 		if err != nil {
 			return nil, nil, err
 		}
-		absolute = filepath.Clean(absolute)
 		if _, err := fsstate.Directory(absolute); err != nil {
 			return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
 		}

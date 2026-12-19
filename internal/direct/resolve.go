@@ -23,11 +23,10 @@ func resolveInput(cfg *config.Config, input string) (resolvedInput, error) {
 	if input == "" {
 		return resolvedInput{}, fmt.Errorf("direct input path must not be empty")
 	}
-	absolute, err := filepath.Abs(input)
+	absolute, err := fsstate.CleanAbsolute(input)
 	if err != nil {
 		return resolvedInput{}, fmt.Errorf("resolve direct input %s: %w", input, err)
 	}
-	absolute = filepath.Clean(absolute)
 	extension := filepath.Ext(absolute)
 	switch {
 	case strings.EqualFold(extension, ".nfo"):

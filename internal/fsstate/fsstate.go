@@ -4,7 +4,17 @@ package fsstate
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
+
+// CleanAbsolute converts path to a cleaned absolute path.
+func CleanAbsolute(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(absolute), nil
+}
 
 // RegularFile inspects path without following a final symlink and requires a
 // regular file. Callers retain responsibility for directory-walk symlink policy.

@@ -187,6 +187,46 @@ func ReadFile(path string) (*Document, error) {
 	return doc, nil
 }
 
+// FileInfo returns the root's single fileinfo element when present.
+func (d *Document) FileInfo() (*Element, bool, error) {
+	if d == nil || d.root == nil {
+		return nil, false, fmt.Errorf("missing XML document")
+	}
+	return fileInfoElement(d.root)
+}
+
+func fileInfoElement(root *Element) (*Element, bool, error) {
+	fileinfos := root.ChildrenNamed("fileinfo")
+	if len(fileinfos) > 1 {
+		return nil, false, fmt.Errorf("root has %d fileinfo elements", len(fileinfos))
+	}
+	if len(fileinfos) == 0 {
+		return nil, false, nil
+	}
+	return fileinfos[0], true, nil
+}
+
+// StreamDetails returns the root's single streamdetails element below its
+// single fileinfo element when present.
+func (d *Document) StreamDetails() (*Element, bool, error) {
+	fileinfo, exists, err := d.FileInfo()
+	if err != nil || !exists {
+		return nil, false, err
+	}
+	return streamDetailsElement(fileinfo)
+}
+
+func streamDetailsElement(fileinfo *Element) (*Element, bool, error) {
+	details := fileinfo.ChildrenNamed("streamdetails")
+	if len(details) > 1 {
+		return nil, false, fmt.Errorf("fileinfo has %d streamdetails elements", len(details))
+	}
+	if len(details) == 0 {
+		return nil, false, nil
+	}
+	return details[0], true, nil
+}
+
 // ReplaceStreamDetails inserts or replaces the single streamdetails collection
 // below the root's fileinfo element. The replacement must be one well-formed
 // streamdetails element. All source bytes outside the edited range are retained.
@@ -203,25 +243,23 @@ func (d *Document) ReplaceStreamDetails(replacement []byte) error {
 	}
 	newDetails := fragment.data[fragment.root.start:fragment.root.end]
 
-	fileinfos := d.root.ChildrenNamed("fileinfo")
-	if len(fileinfos) > 1 {
-		return fmt.Errorf("replace streamdetails: root has %d fileinfo elements", len(fileinfos))
+	fileinfo, exists, err := d.FileInfo()
+	if err != nil {
+		return fmt.Errorf("replace streamdetails: %w", err)
 	}
-	if len(fileinfos) == 0 {
+	if !exists {
 		insertion := make([]byte, 0, len(newDetails)+len("<fileinfo></fileinfo>"))
 		insertion = append(insertion, "<fileinfo>"...)
 		insertion = append(insertion, newDetails...)
 		insertion = append(insertion, "</fileinfo>"...)
 		return d.insertChild(d.root, insertion)
 	}
-
-	fileinfo := fileinfos[0]
-	details := fileinfo.ChildrenNamed("streamdetails")
-	if len(details) > 1 {
-		return fmt.Errorf("replace streamdetails: fileinfo has %d streamdetails elements", len(details))
+	details, exists, err := streamDetailsElement(fileinfo)
+	if err != nil {
+		return fmt.Errorf("replace streamdetails: %w", err)
 	}
-	if len(details) == 1 {
-		return d.replaceRange(details[0].start, details[0].end, newDetails)
+	if exists {
+		return d.replaceRange(details.start, details.end, newDetails)
 	}
 	return d.insertChild(fileinfo, newDetails)
 }

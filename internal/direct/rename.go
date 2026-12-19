@@ -91,16 +91,16 @@ func prepareRenameSources(input []fileRename, cache *fsstate.Cache) ([]fileRenam
 	var work []fileRename
 	var collisions []RenameCollision
 	for _, rename := range input {
-		source, err := filepath.Abs(rename.source)
+		source, err := fsstate.CleanAbsolute(rename.source)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		target, err := filepath.Abs(rename.target)
+		target, err := fsstate.CleanAbsolute(rename.target)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		rename.source = filepath.Clean(source)
-		rename.target = filepath.Clean(target)
+		rename.source = source
+		rename.target = target
 		if len(filepath.Base(rename.target)) > cleanup.MaxComponentBytes {
 			return nil, nil, nil, fmt.Errorf("rename target %s has a component longer than %d bytes", rename.target, cleanup.MaxComponentBytes)
 		}

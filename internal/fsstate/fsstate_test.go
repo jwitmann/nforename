@@ -32,6 +32,19 @@ func TestDirectoryAndRegularFileRejectWrongKinds(t *testing.T) {
 	}
 }
 
+func TestCleanAbsolute(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	got, err := CleanAbsolute(filepath.Join(directory, "sub", "..", "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(directory, "file"); got != want {
+		t.Fatalf("CleanAbsolute = %q, want %q", got, want)
+	}
+}
+
 func TestCacheReusesPlanningStats(t *testing.T) {
 	t.Parallel()
 

@@ -133,22 +133,9 @@ func (c *Cache) Update(
 }
 
 func currentStreamDetails(doc *nfo.Document) (*nfo.Element, bool, error) {
-	if doc == nil || doc.Root() == nil {
-		return nil, false, fmt.Errorf("update streamdetails: missing NFO document")
+	details, exists, err := doc.StreamDetails()
+	if err != nil {
+		return nil, false, fmt.Errorf("update streamdetails: %w", err)
 	}
-	fileinfos := doc.Root().ChildrenNamed("fileinfo")
-	if len(fileinfos) > 1 {
-		return nil, false, fmt.Errorf("update streamdetails: root has %d fileinfo elements", len(fileinfos))
-	}
-	if len(fileinfos) == 0 {
-		return nil, false, nil
-	}
-	details := fileinfos[0].ChildrenNamed("streamdetails")
-	if len(details) > 1 {
-		return nil, false, fmt.Errorf("update streamdetails: fileinfo has %d streamdetails elements", len(details))
-	}
-	if len(details) == 0 {
-		return nil, false, nil
-	}
-	return details[0], true, nil
+	return details, exists, nil
 }
