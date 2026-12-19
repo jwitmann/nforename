@@ -194,6 +194,19 @@ func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, err
 	return p.planUnit(ctx, unit)
 }
 
+// RenderFolderName renders and cleans a category's title-folder template.
+func RenderFolderName(category config.Category, values render.Values) (string, error) {
+	rendered, err := render.RenderFolder(category.Templates.Folder, values)
+	if err != nil {
+		return "", err
+	}
+	cleaner, err := cleanup.New(category.Cleanup.Folder)
+	if err != nil {
+		return "", err
+	}
+	return cleaner.Clean(rendered)
+}
+
 func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) {
 	if unit.category.Templates.File == "" {
 		return planWithoutFileOperation(unit)
@@ -212,18 +225,11 @@ func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) 
 		}
 	}
 	if unit.values.FolderValue == "" && render.UsesFolderAlias(unit.category.Templates.File) && unit.category.Templates.Folder != "" {
-		renderedFolder, err := render.RenderFolder(unit.category.Templates.Folder, unit.values)
+		folderValue, err := RenderFolderName(unit.category, unit.values)
 		if err != nil {
 			return nil, fmt.Errorf("render final folder alias for %s: %w", unit.mediaPath, err)
 		}
-		folderCleaner, err := cleanup.New(unit.category.Cleanup.Folder)
-		if err != nil {
-			return nil, fmt.Errorf("configure folder cleanup for %s: %w", unit.mediaPath, err)
-		}
-		unit.values.FolderValue, err = folderCleaner.Clean(renderedFolder)
-		if err != nil {
-			return nil, fmt.Errorf("clean final folder alias for %s: %w", unit.mediaPath, err)
-		}
+		unit.values.FolderValue = folderValue
 	}
 	rendered, err := render.Render(unit.category.Templates.File, unit.category.Templates.Folder, unit.values)
 	if err != nil {

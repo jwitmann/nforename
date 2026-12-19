@@ -32,6 +32,36 @@ func TestDirectoryAndRegularFileRejectWrongKinds(t *testing.T) {
 	}
 }
 
+func TestIdentityMatchesHardlinks(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	first := filepath.Join(directory, "first")
+	second := filepath.Join(directory, "second")
+	if err := os.WriteFile(first, []byte("media"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(first, second); err != nil {
+		t.Skipf("hardlinks unsupported: %v", err)
+	}
+	firstInfo, err := RegularFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondInfo, err := RegularFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstID, ok := Identity(firstInfo)
+	if !ok {
+		t.Skip("platform does not expose file identities")
+	}
+	secondID, ok := Identity(secondInfo)
+	if !ok || firstID != secondID {
+		t.Fatalf("hardlink identities = %q/%t and %q/%t, want equal", firstID, ok, secondID, ok)
+	}
+}
+
 func TestCleanAbsolute(t *testing.T) {
 	t.Parallel()
 

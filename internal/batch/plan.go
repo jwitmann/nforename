@@ -238,6 +238,7 @@ type discovery struct {
 	directories *direct.DirectoryCache
 	extensions  []string
 	visitedDirs map[string]struct{}
+	seenIDs     map[string]struct{}
 	seen        []os.FileInfo
 	candidates  []*candidate
 	diagnostics []renamer.Diagnostic
@@ -248,6 +249,7 @@ func (p *Planner) discover(roots []scanRoot, selection Selection, directories *d
 		directories: directories,
 		extensions:  direct.SupportedMediaExtensions(p.Config),
 		visitedDirs: make(map[string]struct{}),
+		seenIDs:     make(map[string]struct{}),
 	}
 	for _, root := range roots {
 		scan.walk(root, root.path)
@@ -279,7 +281,7 @@ func (d *discovery) walk(root scanRoot, directory string) {
 			continue
 		}
 		info, err := fsstate.RegularFile(path)
-		if err != nil || previouslySeen(d.seen, info) {
+		if err != nil || d.alreadySeen(info) {
 			continue
 		}
 		d.seen = append(d.seen, info)
@@ -291,6 +293,21 @@ func (d *discovery) walk(root scanRoot, directory string) {
 		unit.id = len(d.candidates)
 		d.candidates = append(d.candidates, unit)
 	}
+}
+
+func (d *discovery) alreadySeen(info os.FileInfo) bool {
+	if identity, ok := fsstate.Identity(info); ok {
+		if _, seen := d.seenIDs[identity]; seen {
+			return true
+		}
+		d.seenIDs[identity] = struct{}{}
+		return false
+	}
+	if previouslySeen(d.seen, info) {
+		return true
+	}
+	d.seen = append(d.seen, info)
+	return false
 }
 
 func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
@@ -574,15 +591,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 
 func renderFolder(unit *candidate) (string, error) {
 	values := render.Values{Documents: unit.documents, Media: unit.document, ExistingFolder: filepath.Base(unit.titlePath)}
-	rendered, err := render.RenderFolder(unit.category.Templates.Folder, values)
-	if err != nil {
-		return "", err
-	}
-	cleaner, err := cleanup.New(unit.category.Cleanup.Folder)
-	if err != nil {
-		return "", err
-	}
-	return cleaner.Clean(rendered)
+	return direct.RenderFolderName(unit.category, values)
 }
 
 func (p *Planner) prepareSeasons(candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) {

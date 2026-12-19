@@ -1212,6 +1212,36 @@ func TestBatchNestedOverlappingRootsProcessMediaOnce(t *testing.T) {
 	}
 }
 
+func TestBatchDedupesHardlinkedMediaByFileIdentity(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "A.nfo", `<movie><title>First</title></movie>`)
+	media := writeBatchFile(t, library, "A.mkv", "media")
+	writeBatchFile(t, library, "B.nfo", `<movie><title>Second</title></movie>`)
+	if err := os.Link(media, filepath.Join(library, "B.mkv")); err != nil {
+		t.Skipf("hardlinks unsupported: %v", err)
+	}
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want one media/NFO pair", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "First.mkv")); err != nil {
+		t.Errorf("first media rename missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "B.nfo")); err != nil {
+		t.Errorf("hardlink duplicate was processed: %v", err)
+	}
+}
+
 func TestBatchExplicitRootOutsideConfiguredRootsUsesNFOKind(t *testing.T) {
 	t.Parallel()
 
