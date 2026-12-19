@@ -40,10 +40,11 @@ read-only smoke evidence.
 **Path and kind model (implemented 2026-12-19):** rename-tool is a renamer, not
 a library manager. Kind comes from the mandatory NFO (`movie`/`tv`/`mv`); `tv`
 covers all episodics (TV and anime alike). Any explicit direct or batch path is
-accepted — configured roots are **not** a gate. They are only default scan
-targets for bare `--batch`. Category selection is by kind (one configured
-category per kind), and containment is bounded by the explicit input path
-rather than a configured library root.
+accepted — configured roots are **not** a gate. The CLI requires one positional
+path; configured roots remain default library batch scan targets when a root is
+omitted. Category selection is by kind (one configured category per kind), and
+containment is bounded by the explicit input path rather than a configured
+library root.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -263,10 +264,11 @@ season operation is a no-op. The tool does not create a season layout or move
 loose episodes into one. All episode NFOs associated with a season directory
 must agree on its season number.
 
-### 5.4 Direct file resolution
+### 5.4 Direct/single-target resolution
 
-`--file` accepts any path; configured roots are not a gate. The NFO supplies the
-kind, which selects the category's templates/extensions.
+One positional NFO/media/basename path targets that single media unit;
+configured roots are not a gate. The NFO supplies the kind, which selects the
+category's templates/extensions.
 
 Accepted forms:
 
@@ -277,9 +279,10 @@ Accepted forms:
   resolve that NFO and exactly one configured media extension.
 
 Zero or multiple media matches are errors. A direct `tvshow.nfo` has no
-same-basename media and is rejected with guidance to use `--batch` on the show
-root. Direct mode performs the file operation (plus mandatory/configured
-companions); folder/season renaming is a batch operation.
+same-basename media and is rejected with guidance to use batch mode on the show
+root. The same selected `--folder`, `--season`, and `--file` operations apply to
+this single unit as in batch mode: title/show folder, existing season folder (if
+any), and media/NFO/configured companions respectively.
 
 ### 5.5 Music videos
 
@@ -450,49 +453,47 @@ cause a visible error; the tool does not silently invent another title.
 ## 9. CLI contract
 
 ```text
-rename-tool [--config path] [--dry-run] --batch [--folder] [--season] [--file] [root]
-rename-tool [--config path] [--dry-run] --file [nfo|media|basename]
+rename-tool [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
 ```
 
-All mode and operation flags are booleans. The final positional path is
-independent of any flag:
+Exactly one positional file-or-directory path is required. All flags are
+booleans and independent of the positional path:
 
-- with `--batch`, `--file` selects the **rename files** operation and the
-  optional positional argument is the batch root;
-- without `--batch`, `--file` selects direct mode and one positional
-  NFO/media/basename path is required;
-- `--folder` or `--season` also implies batch mode;
-- when no mode/operation flag is given, an existing directory path infers batch
-  mode, while an existing file or `<path>.nfo` basename infers direct mode;
-- a missing or ambiguous path requires `--batch` or `--file` to choose the mode.
+- a directory path selects batch scanning of that root; `--batch` forces batch
+  mode when desired (a file path with `--batch` fails root-directory validation);
+- a file, NFO, or basename path selects one single media unit;
+- `--folder`, `--season`, and `--file` select which levels to rename: title/show
+  folder, existing season folder (if any), and media file (plus mandatory/
+  configured NFO/companions);
+- with no operation flags, configured `batch` defaults select the levels.
+
+The same operation selectors apply in single-target and batch modes. A selected
+operation whose category template is blank is a no-op. If every selected
+template is blank, the command succeeds with a no-action summary.
 
 Examples:
 
 ```bash
-# All configured roots; folder + season + file from default config.
-rename-tool --batch
+# Batch-scan one directory; rename folder + season + file levels.
+rename-tool --folder --season --file /mnt/e/tvrip
 
-# Scan one configured root/subtree; rename all three levels.
-rename-tool --batch --folder --season --file /mnt/e/tvrip
-
-# Folder and file only; season disabled even if its template is nonblank.
+# Batch folder + file only; season disabled even if its template is nonblank.
 rename-tool --batch --folder --file /mnt/e/movies
 
-# Folder only, file only, and direct-file preview.
-rename-tool --batch --folder /mnt/e/anime
-rename-tool --batch --file /mnt/e/anime
+# Single media target: rename only the containing title/show folder.
+rename-tool --folder /mnt/e/movies/Example/Example.mkv
+
+# Single media target: rename only the media file/NFO/companions.
+rename-tool --file /mnt/e/movies/Example/Example.mkv
+
+# Preview direct target without writes.
 rename-tool --dry-run --file /mnt/e/movies/Example/Example
 ```
 
-When any of `--folder`, `--season`, or batch `--file` is present, only the
-explicitly selected operations run. With none, `batch` config selects them.
-A selected operation whose category template is blank is a no-op. If every
-selected template is blank, the command succeeds with a no-action summary.
-
-An optional batch root is **any path**: it is scanned directly, with
-containment bounded by that root. Configured roots are used only when `--batch`
-is given without a root argument. Category selection is by kind from the
-mandatory NFO; configured roots are scan targets, not category gates.
+Batch roots are scanned directly, with containment bounded by that root.
+Category selection is by kind from the mandatory NFO; configured roots are scan
+targets, not category gates. Single-target planning uses the resolved media's
+folder/season context and never scans sibling units.
 
 Usage/config errors exit 2. Successful complete/no-op runs exit 0. A batch run
 containing only skip diagnostics also exits 0; stdout reports `no actions` and

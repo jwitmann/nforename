@@ -287,6 +287,54 @@ func TestPlannerHonorsCanceledContext(t *testing.T) {
 	}
 }
 
+func TestPlannerTargetFolderOperation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	folder := filepath.Join(root, "OldFolder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeLibraryFile(t, folder, "Clip.nfo", `<movie><title>NewFolder</title></movie>`)
+	mediaPath := writeLibraryFile(t, folder, "Clip.mkv", "media")
+	document := map[string]any{
+		"probe": map[string]any{"refresh": "never", "command": []string{}, "workers": 1},
+		"categories": []any{map[string]any{
+			"name": "movies", "kind": "movie", "roots": []string{root},
+			"media_extensions": []string{".mkv"},
+			"templates":        map[string]any{"folder": "${movie.title}", "season": "", "file": "${movie.title}"},
+		}},
+	}
+	data, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(configPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planner, err := NewPlanner(configPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, diagnostics, err := planner.PlanTarget(context.Background(), mediaPath, Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diagnostics) != 0 || len(plan.Operations()) != 1 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want one folder rename", diagnostics, plan.Operations())
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "NewFolder", "Clip.mkv")); err != nil {
+		t.Errorf("folder-only target operation did not rename containing folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "NewFolder", "NewFolder.mkv")); !os.IsNotExist(err) {
+		t.Error("folder-only target operation renamed media")
+	}
+}
+
 func TestPlannerBatchDefaultsAndExplicitSelection(t *testing.T) {
 	t.Parallel()
 

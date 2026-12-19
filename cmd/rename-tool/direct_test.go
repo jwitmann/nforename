@@ -193,17 +193,99 @@ func TestRunInfersModeFromExistingPositionalPath(t *testing.T) {
 			t.Errorf("inferred basename did not rename media: %v", err)
 		}
 	})
-	t.Run("missing path requires explicit mode", func(t *testing.T) {
+	t.Run("missing path targets single unit", func(t *testing.T) {
 		root, configPath, _, _ := directCLIFixture(t)
 		var stdout, stderr bytes.Buffer
 		missing := filepath.Join(root, "Missing")
-		if code := run([]string{"--config", configPath, missing}, &stdout, &stderr); code != 2 {
-			t.Fatalf("missing path code = %d, want 2; stderr = %q", code, stderr.String())
+		if code := run([]string{"--config", configPath, missing}, &stdout, &stderr); code != 1 {
+			t.Fatalf("missing path code = %d, want 1; stderr = %q", code, stderr.String())
 		}
-		if !strings.Contains(stderr.String(), "--batch") || !strings.Contains(stderr.String(), "--file") {
-			t.Errorf("stderr = %q, want mode clarification", stderr.String())
+		if !strings.Contains(stderr.String(), missing) {
+			t.Errorf("stderr = %q, want path error", stderr.String())
 		}
 	})
+}
+
+func TestRunSingleTargetFolderOperationRenamesContainingFolderOnly(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	folder := filepath.Join(root, "OldFolder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCLIFile(t, filepath.Join(folder, "Clip.nfo"), `<movie><title>NewFolder</title></movie>`)
+	mediaPath := writeCLIFile(t, filepath.Join(folder, "Clip.mkv"), "media")
+	configPath := writeModeConfig(t, map[string]any{
+		"name": "movies", "kind": "movie", "roots": []string{root},
+		"media_extensions": []string{".mkv"},
+		"templates":        map[string]any{"folder": "${movie.title}", "season": "", "file": "${movie.title}"},
+	})
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--config", configPath, "--folder", mediaPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("folder-only code = %d, stderr = %q", code, stderr.String())
+	}
+	renamed := filepath.Join(root, "NewFolder")
+	for _, name := range []string{"Clip.mkv", "Clip.nfo"} {
+		if _, err := os.Stat(filepath.Join(renamed, name)); err != nil {
+			t.Errorf("expected %s inside renamed folder: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(renamed, "NewFolder.mkv")); !os.IsNotExist(err) {
+		t.Error("folder-only operation renamed the media file")
+	}
+}
+
+func TestRunSingleTargetSeasonOperationRenamesSeasonFolderOnly(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	season := filepath.Join(root, "Season 1")
+	if err := os.Mkdir(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCLIFile(t, filepath.Join(root, "tvshow.nfo"), `<tvshow><title>Show</title><year>2020</year></tvshow>`)
+	writeCLIFile(t, filepath.Join(season, "Old.nfo"), `<episodedetails><season>1</season><episode>2</episode></episodedetails>`)
+	mediaPath := writeCLIFile(t, filepath.Join(season, "Old.mkv"), "episode")
+	configPath := writeModeConfig(t, map[string]any{
+		"name": "tv", "kind": "tv", "roots": []string{root},
+		"media_extensions": []string{".mkv"},
+		"templates":        map[string]any{"folder": "${tvshow.title}.${tvshow.year}", "season": `S${season, "%02d"}`, "file": "${tvshow.title}"},
+	})
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--config", configPath, "--season", mediaPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("season-only code = %d, stderr = %q", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "S01", "Old.mkv")); err != nil {
+		t.Errorf("season folder was not renamed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Show.2020")); !os.IsNotExist(err) {
+		t.Error("season-only operation renamed the title folder")
+	}
+}
+
+func writeModeConfig(t *testing.T, category map[string]any) string {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{
+		"probe":      map[string]any{"refresh": config.RefreshNever, "command": []string{}, "workers": 1},
+		"categories": []any{category},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeCLIFile(t *testing.T, path, body string) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func directCLIFixture(t *testing.T) (root, configPath, mediaPath, nfoPath string) {

@@ -94,15 +94,62 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	planned, phaseDiagnostics, err := p.planResolved(ctx, candidates, selection, directories)
+	if err != nil {
+		return nil, err
+	}
+	planned.Diagnostics = append(diagnostics, phaseDiagnostics...)
+	return planned, nil
+}
+
+// PlanTarget resolves one NFO/media/basename target and applies the selected
+// folder, season, and file operations to that single unit.
+func (p *Planner) PlanTarget(ctx context.Context, input string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.Config == nil {
+		return nil, nil, fmt.Errorf("target planner requires configuration")
+	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("target planner requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	target, err := direct.ResolveTarget(p.Config, input)
+	if err != nil {
+		return nil, nil, err
+	}
+	unit := &candidate{
+		category:    target.Category,
+		boundary:    filepath.Clean(target.MediaPath),
+		mediaPath:   filepath.Clean(target.MediaPath),
+		nfoPath:     target.NFOPath,
+		titlePath:   target.TitlePath,
+		document:    target.Document,
+		documents:   target.Documents,
+		association: target.Association,
+		included:    true,
+	}
+	if target.Category.Kind.Episodic() {
+		unit.seasonPath = existingSeason(target.TitlePath, filepath.Dir(target.MediaPath))
+	}
+	planned, diagnostics, err := p.planResolved(ctx, []*candidate{unit}, selection, direct.NewDirectoryCache())
+	if err != nil {
+		return nil, nil, err
+	}
+	return planned, diagnostics, nil
+}
+
+func (p *Planner) planResolved(ctx context.Context, candidates []*candidate, selection Selection, directories *direct.DirectoryCache) (*Plan, []renamer.Diagnostic, error) {
+	var diagnostics []renamer.Diagnostic
 	p.probeUnits(ctx, candidates, selection, &diagnostics)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
 	planningPaths := fsstate.NewCache()
 	if err := p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths, directories); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seasonGroups, titleGroups := folderOperations(candidates, selection)
 	included := make(map[int]bool, len(candidates))
@@ -111,11 +158,11 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		collisions, err := collisionOwners(buildRenameOwners(candidates, seasonGroups, titleGroups, included), planningPaths)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(collisions) == 0 {
 			break
@@ -130,9 +177,9 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	unitPlans, seasons, titles := selectedPlans(candidates, seasonGroups, titleGroups, included)
 	combined, err := direct.CombinePlans(unitPlans, seasons, titles)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &Plan{UnitPlan: combined, Diagnostics: diagnostics}, nil
+	return &Plan{UnitPlan: combined, Diagnostics: diagnostics}, diagnostics, nil
 }
 
 func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []renamer.Diagnostic, error) {

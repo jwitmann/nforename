@@ -39,15 +39,17 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 ## Command shape
 
 ```bash
-# Config-selected operations across all configured roots.
-rename-tool --batch
+# Batch-scan one directory; rename folder + season + file levels.
+rename-tool --folder --season --file /mnt/e/tvrip
 
-# Explicit folder + season + file operations under an explicit root.
-rename-tool --batch --folder --season --file /mnt/e/tvrip
+# Explicit --batch forces batch mode; folder + file only.
+rename-tool --batch --folder --file /mnt/e/movies
 
-# Folder-only and file-only batches.
-rename-tool --batch --folder /mnt/e/anime
-rename-tool --batch --file /mnt/e/anime
+# Single media target: rename only the containing title/show folder.
+rename-tool --folder /path/to/Example/Example.mkv
+
+# Single media target: rename only the media file/NFO/companions.
+rename-tool --file /path/to/Example/Example.mkv
 
 # Direct NFO, media, or extensionless basename; preview without writes.
 rename-tool --dry-run --file /path/to/Example.nfo
@@ -55,20 +57,17 @@ rename-tool --dry-run --file /path/to/Example.mkv
 rename-tool --dry-run --file /path/to/Example
 ```
 
-With no batch operation flags, `batch` config selects folder/season/file. Any
-explicit operation flags override that selection. Mode and operation flags are
-booleans; the final path is positional and independent of any flag. With
-`--batch`, the optional positional path is the scan root and `--file` selects the
-file operation. Without `--batch`, `--file` selects direct mode and the required
-positional path is the NFO, media file, or basename. When no mode flag is given,
-an existing directory infers batch mode and an existing file or `<path>.nfo`
-basename infers direct mode; missing/ambiguous paths require `--batch` or
-`--file`.
+Exactly one positional file-or-directory path is required. A directory selects
+batch scanning; a file, NFO, or basename selects one single media unit.
+`--folder`, `--season`, and `--file` are boolean operation selectors
+independent of batch mode; with none, configured `batch` defaults apply. The
+same selected operations run for a single target or for every unit in a batch.
+`--batch` forces batch mode explicitly.
 
-Any explicit direct or batch path is accepted — configured roots are only
-default scan targets for bare `--batch`, not a gate. Kind is read from the
-mandatory NFO: `movie`, `tv` (all episodics, TV and anime alike), or `mv`; it
-selects the single configured category for that kind.
+Any explicit single-target or batch path is accepted — configured roots are not
+a gate (they remain library batch defaults when no root is supplied). Kind is
+read from the mandatory NFO: `movie`, `tv` (all episodics, TV and anime alike),
+or `mv`; it selects the single configured category for that kind.
 
 Skips and errors go to stderr. Complete, no-op, and skip-only batch runs exit 0
 (skip-only output reports `no actions`); item/plan/apply errors exit 1; usage
@@ -94,7 +93,9 @@ otherwise the configured ffprobe command is used (unless probe refresh is
 
 For batch use `planner.PlanBatch(ctx, root, selection)`; `planner.BatchDefaults()`
 returns the configured default selection, and a zero `Selection` runs no
-operations.
+operations. `planner.PlanTarget(ctx, input, selection)` applies the same
+selected folder/season/file operations to one NFO/media/basename target;
+`PlanDirect` remains the file-operation-only shorthand.
 
 ## Configuration
 

@@ -266,39 +266,69 @@ func planWithoutFileOperation(unit *mediaUnit) (*Plan, error) {
 	return plan, nil
 }
 
-func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
-	resolved, err := resolveInput(p.Config, input)
+// ResolvedTarget is one exact direct input resolved to a single media unit.
+type ResolvedTarget struct {
+	Category    config.Category
+	MediaPath   string
+	NFOPath     string
+	TitlePath   string
+	Association NFOAssociation
+	Document    *nfo.Document
+	Documents   map[string]*nfo.Document
+}
+
+// ResolveTarget resolves one NFO/media/basename input to its category, media,
+// sidecar, title folder, and NFO contexts.
+func ResolveTarget(cfg *config.Config, input string) (ResolvedTarget, error) {
+	resolved, err := resolveInput(cfg, input)
 	if err != nil {
-		return nil, err
+		return ResolvedTarget{}, err
 	}
-	unit := &mediaUnit{
-		category:          resolved.category,
-		mediaPath:         resolved.mediaPath,
-		nfoPath:           resolved.nfoPath,
-		companionSuffixes: append([]string(nil), p.Config.CompanionSuffixes...),
-		document:          resolved.document,
-		values: render.Values{
-			Documents: make(map[string]*nfo.Document),
-			Media:     resolved.document,
-		},
+	target := ResolvedTarget{
+		Category:    resolved.category,
+		MediaPath:   resolved.mediaPath,
+		NFOPath:     resolved.nfoPath,
+		Association: NFOSidecar,
+		Document:    resolved.document,
+		Documents:   make(map[string]*nfo.Document),
 	}
 	if resolved.category.Kind.Episodic() {
 		if err := ValidateSingleEpisode(resolved.document); err != nil {
-			return nil, fmt.Errorf("episode NFO %s: %w", resolved.nfoPath, err)
+			return ResolvedTarget{}, fmt.Errorf("episode NFO %s: %w", resolved.nfoPath, err)
 		}
 		showRoot, showDocument, err := FindNearestShowDocument(filepath.Dir(resolved.mediaPath))
 		if err != nil {
-			return nil, err
+			return ResolvedTarget{}, err
 		}
-		unit.titleFolder = filepath.Base(showRoot)
-		unit.values.Documents["tvshow"] = showDocument
-		unit.values.Documents["episodedetails"] = resolved.document
-	} else {
-		unit.titleFolder = filepath.Base(filepath.Dir(resolved.mediaPath))
-		unit.values.Documents[resolved.document.Root().Name.Local] = resolved.document
+		target.TitlePath = showRoot
+		target.Documents["tvshow"] = showDocument
+		target.Documents["episodedetails"] = resolved.document
+		return target, nil
 	}
-	unit.values.ExistingFolder = unit.titleFolder
-	return unit, nil
+	target.TitlePath = filepath.Dir(resolved.mediaPath)
+	target.Documents[resolved.document.Root().Name.Local] = resolved.document
+	return target, nil
+}
+
+func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
+	target, err := ResolveTarget(p.Config, input)
+	if err != nil {
+		return nil, err
+	}
+	titleFolder := filepath.Base(target.TitlePath)
+	return &mediaUnit{
+		category:          target.Category,
+		mediaPath:         target.MediaPath,
+		nfoPath:           target.NFOPath,
+		titleFolder:       titleFolder,
+		companionSuffixes: append([]string(nil), p.Config.CompanionSuffixes...),
+		document:          target.Document,
+		values: render.Values{
+			Documents:      target.Documents,
+			Media:          target.Document,
+			ExistingFolder: titleFolder,
+		},
+	}, nil
 }
 
 // PathWithin reports whether path is root or one of its descendants.

@@ -19,7 +19,7 @@ func TestRunBatchNoActionWithEmptyConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--batch", "--config", configPath}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "no actions") {
+	if code := run([]string{"--batch", "--config", configPath, t.TempDir()}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "no actions") {
 		t.Fatalf("batch code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
 }
@@ -30,7 +30,7 @@ func TestRunRejectsMissingConfig(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	for _, args := range [][]string{
 		{"--config", missing, "--file", "input"},
-		{"--batch", "--config", missing},
+		{"--batch", "--config", missing, t.TempDir()},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
@@ -143,11 +143,11 @@ func TestRunBatchDryRunMatchesCompleteApplyPlanWithoutMutations(t *testing.T) {
 		before[path] = readCLIFile(t, path)
 	}
 	var dryOut, dryErr bytes.Buffer
-	if code := run([]string{"--batch", "--dry-run", "--config", dryConfig}, &dryOut, &dryErr); code != 0 {
+	if code := run([]string{"--batch", "--dry-run", "--config", dryConfig, dryRoot}, &dryOut, &dryErr); code != 0 {
 		t.Fatalf("dry-run code = %d, stderr = %q", code, dryErr.String())
 	}
 	var applyOut, applyErr bytes.Buffer
-	if code := run([]string{"--batch", "--config", applyConfig}, &applyOut, &applyErr); code != 0 {
+	if code := run([]string{"--batch", "--config", applyConfig, applyRoot}, &applyOut, &applyErr); code != 0 {
 		t.Fatalf("apply code = %d, stderr = %q", code, applyErr.String())
 	}
 	dryOperations := normalizedOperations(dryOut.String(), dryRoot)
@@ -312,7 +312,7 @@ func TestRunHelpWorksWithOtherFlags(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 0 {
 			t.Errorf("run(%v) code = %d, want 0; stderr = %q", args, code, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "--batch") || !strings.Contains(stdout.String(), "--file") || !strings.Contains(stdout.String(), "<nfo|media|basename>") {
+		if !strings.Contains(stdout.String(), "--batch") || !strings.Contains(stdout.String(), "--file") || !strings.Contains(stdout.String(), "<path>") {
 			t.Errorf("run(%v) stdout = %q, want help text", args, stdout.String())
 		}
 		if stderr.Len() != 0 {

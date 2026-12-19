@@ -105,6 +105,25 @@ func (p *Planner) PlanDirect(ctx context.Context, input string) (*Plan, error) {
 	return wrapPlan(planned), nil
 }
 
+// PlanTarget resolves one NFO/media/basename target without writing and
+// applies the selected folder, season, and file operations to that unit.
+func (p *Planner) PlanTarget(ctx context.Context, input string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.config == nil {
+		return nil, nil, fmt.Errorf("uninitialized planner")
+	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("plan target requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	planned, diagnostics, err := (&batch.Planner{Config: p.config, Cache: p.cache}).PlanTarget(ctx, input, batch.Selection(selection))
+	if err != nil {
+		return nil, nil, err
+	}
+	return wrapPlan(planned.UnitPlan), diagnostics, nil
+}
+
 // BatchDefaults returns the operations selected by the loaded configuration
 // when no operation flags are given.
 func (p *Planner) BatchDefaults() Selection {
