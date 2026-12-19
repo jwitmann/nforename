@@ -52,6 +52,7 @@ const (
 
 type directoryRead struct {
 	entries []os.DirEntry
+	names   map[string]os.DirEntry
 	err     error
 }
 
@@ -74,8 +75,34 @@ func (c *DirectoryCache) ReadDir(path string) ([]os.DirEntry, error) {
 		return cached.entries, cached.err
 	}
 	entries, err := os.ReadDir(path)
-	c.entries[path] = directoryRead{entries: entries, err: err}
+	names := make(map[string]os.DirEntry, len(entries))
+	for _, entry := range entries {
+		names[entry.Name()] = entry
+	}
+	c.entries[path] = directoryRead{entries: entries, names: names, err: err}
 	return entries, err
+}
+
+// Lookup finds a named entry in the cached directory listing.
+func (c *DirectoryCache) Lookup(directory, name string) (os.DirEntry, bool, error) {
+	if c == nil {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, entry := range entries {
+			if entry.Name() == name {
+				return entry, true, nil
+			}
+		}
+		return nil, false, nil
+	}
+	if _, err := c.ReadDir(directory); err != nil {
+		return nil, false, err
+	}
+	cached := c.entries[directory]
+	entry, found := cached.names[name]
+	return entry, found, nil
 }
 
 // UnitRequest supplies an already-associated media unit to the shared planner.

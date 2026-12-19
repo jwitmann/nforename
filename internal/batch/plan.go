@@ -82,13 +82,14 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if err != nil {
 		return nil, err
 	}
-	candidates, discoverDiagnostics := p.discover(roots, selection)
+	directories := direct.NewDirectoryCache()
+	candidates, discoverDiagnostics := p.discover(roots, selection, directories)
 	diagnostics = append(diagnostics, discoverDiagnostics...)
 	p.probeUnits(ctx, candidates, selection, &diagnostics)
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
 	planningPaths := fsstate.NewCache()
-	p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths)
+	p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths, directories)
 	seasonGroups, titleGroups := folderOperations(candidates, selection)
 	included := make(map[int]bool, len(candidates))
 	for _, unit := range candidates {
@@ -170,39 +171,56 @@ func categoryActive(category config.Category, selection Selection) bool {
 		(selection.File && category.Templates.File != "")
 }
 
-func (p *Planner) discover(roots []scanRoot, selection Selection) ([]*candidate, []renamer.Diagnostic) {
-	var candidates []*candidate
-	var diagnostics []renamer.Diagnostic
-	var seen []os.FileInfo
-	extensions := direct.SupportedMediaExtensions(p.Config)
-	for _, root := range roots {
-		_ = filepath.WalkDir(root.path, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: walkErr.Error()})
-				return nil
-			}
-			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-				return nil
-			}
-			if !direct.IsMediaExtension(filepath.Ext(path), extensions) {
-				return nil
-			}
-			info, err := fsstate.RegularFile(path)
-			if err != nil || previouslySeen(seen, info) {
-				return nil
-			}
-			seen = append(seen, info)
-			unit, diagnostic := associate(root, path)
-			if diagnostic != nil {
-				diagnostics = append(diagnostics, *diagnostic)
-				return nil
-			}
-			unit.id = len(candidates)
-			candidates = append(candidates, unit)
-			return nil
-		})
+type discovery struct {
+	directories *direct.DirectoryCache
+	extensions  []string
+	seen        []os.FileInfo
+	candidates  []*candidate
+	diagnostics []renamer.Diagnostic
+}
+
+func (p *Planner) discover(roots []scanRoot, selection Selection, directories *direct.DirectoryCache) ([]*candidate, []renamer.Diagnostic) {
+	scan := &discovery{
+		directories: directories,
+		extensions:  direct.SupportedMediaExtensions(p.Config),
 	}
-	return p.resolveAssociations(candidates, selection, diagnostics)
+	for _, root := range roots {
+		scan.walk(root, root.path)
+	}
+	return p.resolveAssociations(scan.candidates, selection, scan.diagnostics)
+}
+
+func (d *discovery) walk(root scanRoot, directory string) {
+	entries, err := d.directories.ReadDir(directory)
+	if err != nil {
+		d.diagnostics = append(d.diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: directory, Message: err.Error()})
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(directory, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if entry.IsDir() {
+			d.walk(root, path)
+			continue
+		}
+		if !direct.IsMediaExtension(filepath.Ext(path), d.extensions) {
+			continue
+		}
+		info, err := fsstate.RegularFile(path)
+		if err != nil || previouslySeen(d.seen, info) {
+			continue
+		}
+		d.seen = append(d.seen, info)
+		unit, diagnostic := associate(root, path, d.directories)
+		if diagnostic != nil {
+			d.diagnostics = append(d.diagnostics, *diagnostic)
+			continue
+		}
+		unit.id = len(d.candidates)
+		d.candidates = append(d.candidates, unit)
+	}
 }
 
 func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
@@ -214,7 +232,7 @@ func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
 	return false
 }
 
-func associate(root scanRoot, mediaPath string) (*candidate, *renamer.Diagnostic) {
+func associate(root scanRoot, mediaPath string, directories *direct.DirectoryCache) (*candidate, *renamer.Diagnostic) {
 	unit := &candidate{
 		boundary:  root.boundary,
 		mediaPath: filepath.Clean(mediaPath),
@@ -223,7 +241,7 @@ func associate(root scanRoot, mediaPath string) (*candidate, *renamer.Diagnostic
 		included:  true,
 	}
 	var err error
-	unit.nfoPath, unit.association, err = movieNFO(mediaPath)
+	unit.nfoPath, unit.association, err = movieNFO(mediaPath, directories)
 	if err != nil {
 		kind := renamer.DiagnosticError
 		if errors.Is(err, os.ErrNotExist) {
@@ -315,44 +333,26 @@ func sortedFallbackKeys(groups map[string][]int) []string {
 	return keys
 }
 
-func movieNFO(mediaPath string) (string, direct.NFOAssociation, error) {
-	sidecar := direct.SameBasenameNFO(mediaPath)
-	found, err := nfoCandidate(sidecar)
-	if err != nil {
-		return "", direct.NFOSidecar, err
+func movieNFO(mediaPath string, directories *direct.DirectoryCache) (string, direct.NFOAssociation, error) {
+	directory := filepath.Dir(mediaPath)
+	candidates := []struct {
+		name        string
+		association direct.NFOAssociation
+	}{
+		{name: filepath.Base(direct.SameBasenameNFO(mediaPath)), association: direct.NFOSidecar},
+		{name: "movie.nfo", association: direct.NFOFixed},
+		{name: filepath.Base(directory) + ".nfo", association: direct.NFOFolderNamed},
 	}
-	if found {
-		return sidecar, direct.NFOSidecar, nil
-	}
-	container := filepath.Join(filepath.Dir(mediaPath), "movie.nfo")
-	found, err = nfoCandidate(container)
-	if err != nil {
-		return "", direct.NFOFixed, err
-	}
-	if found {
-		return container, direct.NFOFixed, nil
-	}
-	folderNamed := filepath.Join(filepath.Dir(mediaPath), filepath.Base(filepath.Dir(mediaPath))+".nfo")
-	found, err = nfoCandidate(folderNamed)
-	if err != nil {
-		return "", direct.NFOFolderNamed, err
-	}
-	if found {
-		return folderNamed, direct.NFOFolderNamed, nil
+	for _, candidate := range candidates {
+		_, exists, err := directories.Lookup(directory, candidate.name)
+		if err != nil {
+			return "", candidate.association, err
+		}
+		if exists {
+			return filepath.Join(directory, candidate.name), candidate.association, nil
+		}
 	}
 	return "", direct.NFOSidecar, os.ErrNotExist
-}
-
-// nfoCandidate distinguishes a genuinely absent candidate from an existing but
-// invalid one (symlink, directory, permission), which must be an error.
-func nfoCandidate(path string) (bool, error) {
-	if _, err := fsstate.RegularFile(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 func existingSeason(showRoot, mediaDirectory string) string {
@@ -611,8 +611,7 @@ func episodeSeason(unit *candidate) (int64, error) {
 	return season, nil
 }
 
-func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache) {
-	directories := direct.NewDirectoryCache()
+func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache, directories *direct.DirectoryCache) {
 	for _, unit := range candidates {
 		if !unit.included {
 			continue

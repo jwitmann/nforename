@@ -398,6 +398,12 @@ func TestDirectoryCacheReusesListingAndErrors(t *testing.T) {
 	if err != nil || len(cached) != 1 {
 		t.Fatalf("cached ReadDir = %v, %v, want original cached listing", cached, err)
 	}
+	if _, found, err := cache.Lookup(directory, "first.srt"); err != nil || !found {
+		t.Fatalf("cached Lookup(first.srt) = %t, %v, want found", found, err)
+	}
+	if _, found, err := cache.Lookup(directory, "second.srt"); err != nil || found {
+		t.Fatalf("cached Lookup(second.srt) = %t, %v, want original cached absence", found, err)
+	}
 	missing := filepath.Join(directory, "missing")
 	if _, err := cache.ReadDir(missing); err == nil {
 		t.Fatal("ReadDir accepted missing directory")
