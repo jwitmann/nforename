@@ -228,6 +228,52 @@ func TestRenderRejectsMalformedPathsAndExpressions(t *testing.T) {
 	}
 }
 
+func TestRenderRejectsIndexOverflowWithoutPanic(t *testing.T) {
+	t.Parallel()
+
+	media := mustDocument(t, `<movie><uniqueid type="a">1</uniqueid><uniqueid type="b">2</uniqueid></movie>`)
+	values := Values{Media: media, Documents: map[string]*nfo.Document{"movie": media}}
+	for _, template := range []string{
+		`${movie.uniqueid[9223372036854775807].@type}`,
+		`${movie.uniqueid[9223372036854775808].@type}`,
+		`${movie.uniqueid[18446744073709551615].@type}`,
+		`${movie.uniqueid[18446744073709551616].@type}`,
+		`${movie.title[9223372036854775808]}`,
+	} {
+		t.Run(template, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					t.Fatalf("Render panicked instead of failing closed: %v", recovered)
+				}
+			}()
+			got, err := Render(template, "", values)
+			if err == nil {
+				t.Fatalf("Render(%q) succeeded, want error", template)
+			}
+			if got != "" {
+				t.Errorf("Render(%q) output = %q on error", template, got)
+			}
+			if !strings.Contains(template, "9223372036854775807") && !strings.Contains(err.Error(), "invalid index") {
+				t.Errorf("error = %q, want parse-layer invalid-index error", err)
+			}
+		})
+	}
+}
+
+func TestSelectOneRejectsNegativeIndex(t *testing.T) {
+	t.Parallel()
+
+	elements := []*nfo.Element{{Text: "value"}}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("selectOne panicked on negative index: %v", recovered)
+		}
+	}()
+	if _, err := selectOne(elements, pathSegment{name: "tag", index: -1, indexed: true}, false); err == nil {
+		t.Fatal("selectOne accepted a negative index")
+	}
+}
+
 func TestRenderRejectsInvalidFormattersAndValues(t *testing.T) {
 	t.Parallel()
 

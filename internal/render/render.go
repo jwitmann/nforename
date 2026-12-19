@@ -263,6 +263,9 @@ func resolveStreamPath(path []pathSegment, values Values) (string, error) {
 
 func selectOne(elements []*nfo.Element, segment pathSegment, firstByDefault bool) (*nfo.Element, error) {
 	if segment.indexed {
+		if segment.index < 0 {
+			return nil, fmt.Errorf("negative index %d is invalid for %q", segment.index, segment.name)
+		}
 		if segment.index >= len(elements) {
 			return nil, fmt.Errorf("index %d is out of range for %q", segment.index, segment.name)
 		}
@@ -399,9 +402,12 @@ func parsePath(path string) ([]pathSegment, error) {
 				if indexText == "" || strings.ContainsAny(indexText, "[]") {
 					return nil, fmt.Errorf("malformed index in path segment %q", raw)
 				}
-				index, err := strconv.ParseUint(indexText, 10, 0)
+				index, err := strconv.ParseInt(indexText, 10, 0)
 				if err != nil {
 					return nil, fmt.Errorf("invalid index in path segment %q: %w", raw, err)
+				}
+				if index < 0 {
+					return nil, fmt.Errorf("invalid negative index in path segment %q", raw)
 				}
 				segment.index = int(index)
 				segment.indexed = true
