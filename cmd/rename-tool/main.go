@@ -90,7 +90,13 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	selection := batch.Selection{Folder: *folder, Season: *season, File: *file}
-	if !*folder && !*season && !*file {
+	operationFlagSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "folder" || f.Name == "season" || f.Name == "file" {
+			operationFlagSet = true
+		}
+	})
+	if !operationFlagSet {
 		selection = batch.Selection{Folder: cfg.Batch.Folder, Season: cfg.Batch.Season, File: cfg.Batch.File}
 	}
 	root := ""

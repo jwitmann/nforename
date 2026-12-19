@@ -240,6 +240,28 @@ func TestBatchProbeHelper(t *testing.T) {
 	}
 }
 
+func TestRunBatchExplicitFalseOperationsDoNotUseDefaults(t *testing.T) {
+	t.Parallel()
+
+	root, configPath, mediaPath, nfoPath := directCLIFixture(t)
+	beforeMedia := readCLIFile(t, mediaPath)
+	beforeNFO := readCLIFile(t, nfoPath)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--batch", "--config", configPath, "--folder=false", "--season=false", "--file=false", root}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("batch code = %d, stderr = %q", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "no actions" {
+		t.Errorf("stdout = %q, want no actions for explicit false operations", stdout.String())
+	}
+	if got := readCLIFile(t, mediaPath); got != beforeMedia {
+		t.Error("explicit false operations renamed media via config defaults")
+	}
+	if got := readCLIFile(t, nfoPath); got != beforeNFO {
+		t.Error("explicit false operations updated NFO via config defaults")
+	}
+}
+
 func TestRunBatchRootOutsideConfigurationIsUsageError(t *testing.T) {
 	t.Parallel()
 
