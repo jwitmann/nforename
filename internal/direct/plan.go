@@ -126,7 +126,7 @@ func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) 
 	if p.Cache == nil {
 		return nil, fmt.Errorf("direct planner requires probe cache")
 	}
-	refresh, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, unit.nfoPath, p.Config.Probe.Refresh, true)
+	refresh, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
 	if err != nil {
 		return nil, fmt.Errorf("plan direct media %s: %w", unit.mediaPath, err)
 	}

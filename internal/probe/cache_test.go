@@ -34,7 +34,7 @@ func TestCacheMissingTrustsExistingPartialStreamDetails(t *testing.T) {
 		return renamer.ProbeResult{}, errors.New("must not probe")
 	})}
 	before := readFixture(t, path)
-	result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshMissing, false)
+	result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshMissing)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestCacheMissingTrustsExistingPartialStreamDetails(t *testing.T) {
 	}
 }
 
-func TestCacheMissingProbesAndAtomicallyUpdatesNFO(t *testing.T) {
+func TestCacheMissingProbesPlansPendingUpdateWithoutWriting(t *testing.T) {
 	t.Parallel()
 
 	path, mediaPath, _ := writeProbeFixture(t, `<?xml version="1.0"?><movie><!-- keep --><title>Example</title><fileinfo><custom attr="keep">value</custom></fileinfo><uniqueid type="synthetic">7</uniqueid></movie>`)
@@ -60,17 +60,21 @@ func TestCacheMissingProbesAndAtomicallyUpdatesNFO(t *testing.T) {
 		}
 		return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", CodecName: "hevc", Height: 1080}}}, nil
 	})}
-	result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshMissing, false)
+	before := readFixture(t, path)
+	result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshMissing)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if result != (RefreshResult{Probed: true, Changed: true}) {
+	if result != (RefreshResult{Probed: true, Changed: true, Pending: true}) {
 		t.Errorf("result = %+v", result)
 	}
-	saved := readFixture(t, path)
+	if got := readFixture(t, path); got != before {
+		t.Error("planning wrote NFO bytes")
+	}
+	updated := string(doc.Bytes())
 	for _, want := range []string{"<!-- keep -->", `<custom attr="keep">value</custom>`, `<uniqueid type="synthetic">7</uniqueid>`, `<codec>HEVC</codec>`, `<height>1080</height>`} {
-		if !strings.Contains(saved, want) {
-			t.Errorf("saved synthetic NFO does not contain %q", want)
+		if !strings.Contains(updated, want) {
+			t.Errorf("pending synthetic NFO does not contain %q", want)
 		}
 	}
 }
@@ -89,20 +93,24 @@ func TestCacheAlwaysReplacesStreamsAndPreservesStereoMode(t *testing.T) {
 			{CodecType: "audio", CodecName: "opus", Channels: 2},
 		}}, nil
 	})}
-	result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshAlways, false)
+	before := readFixture(t, path)
+	result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshAlways)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != (RefreshResult{Probed: true, Changed: true}) {
+	if result != (RefreshResult{Probed: true, Changed: true, Pending: true}) {
 		t.Errorf("result = %+v", result)
 	}
-	saved := readFixture(t, path)
+	if got := readFixture(t, path); got != before {
+		t.Error("planning wrote NFO bytes")
+	}
+	updated := string(doc.Bytes())
 	for _, want := range []string{`<codec>AV1</codec>`, `<stereomode>mono</stereomode>`, `<codec>OPUS</codec>`} {
-		if !strings.Contains(saved, want) {
-			t.Errorf("saved synthetic NFO does not contain %q", want)
+		if !strings.Contains(updated, want) {
+			t.Errorf("pending synthetic NFO does not contain %q", want)
 		}
 	}
-	if strings.Contains(saved, ">OLD<") {
+	if strings.Contains(updated, ">OLD<") {
 		t.Error("always refresh retained replaced stream values")
 	}
 }
@@ -120,7 +128,7 @@ func TestCacheNeverDoesNotProbeOrWrite(t *testing.T) {
 		return renamer.ProbeResult{}, nil
 	})}
 	before := readFixture(t, path)
-	result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshNever, false)
+	result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshNever)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +140,7 @@ func TestCacheNeverDoesNotProbeOrWrite(t *testing.T) {
 	}
 }
 
-func TestCacheDryRunProbesAndPlansWithoutFilesystemMutation(t *testing.T) {
+func TestCachePlanProbesWithoutFilesystemMutation(t *testing.T) {
 	t.Parallel()
 
 	path, mediaPath, directory := writeProbeFixture(t, `<movie><!-- keep --><fileinfo><custom>keep</custom></fileinfo></movie>`)
@@ -148,32 +156,32 @@ func TestCacheDryRunProbesAndPlansWithoutFilesystemMutation(t *testing.T) {
 	cache := Cache{Prober: proberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
 		return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", CodecName: "hevc"}}}, nil
 	})}
-	result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshMissing, true)
+	result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshMissing)
 	if err != nil {
-		t.Fatalf("Update dry-run: %v", err)
+		t.Fatalf("Update planning: %v", err)
 	}
 	if result != (RefreshResult{Probed: true, Changed: true, Pending: true}) {
 		t.Errorf("result = %+v, want pending update", result)
 	}
 	if !strings.Contains(string(doc.Bytes()), `<codec>HEVC</codec>`) {
-		t.Error("dry-run did not construct the pending in-memory update")
+		t.Error("planning did not construct the pending in-memory update")
 	}
 	if got := readFixture(t, path); got != before {
-		t.Error("dry-run changed NFO bytes")
+		t.Error("planning changed NFO bytes")
 	}
 	afterInfo, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if afterInfo.Mode() != beforeInfo.Mode() || !afterInfo.ModTime().Equal(beforeInfo.ModTime()) {
-		t.Errorf("dry-run changed NFO metadata: before %v/%v, after %v/%v", beforeInfo.Mode(), beforeInfo.ModTime(), afterInfo.Mode(), afterInfo.ModTime())
+		t.Errorf("planning changed NFO metadata: before %v/%v, after %v/%v", beforeInfo.Mode(), beforeInfo.ModTime(), afterInfo.Mode(), afterInfo.ModTime())
 	}
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 2 {
-		t.Errorf("dry-run directory has %d entries, want only synthetic NFO and media", len(entries))
+		t.Errorf("planning directory has %d entries, want only synthetic NFO and media", len(entries))
 	}
 }
 
@@ -199,7 +207,7 @@ func TestCacheConcurrentUpdatesProbeInParallelAndSerializeDocumentChanges(t *tes
 	outcomes := make(chan outcome, 2)
 	for i := 0; i < 2; i++ {
 		go func() {
-			result, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshMissing, false)
+			result, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshMissing)
 			outcomes <- outcome{result: result, err: err}
 		}()
 	}
@@ -226,8 +234,12 @@ func TestCacheConcurrentUpdatesProbeInParallelAndSerializeDocumentChanges(t *tes
 	if changed != 1 {
 		t.Errorf("changed results = %d, want one update and one post-probe no-op", changed)
 	}
-	if saved := readFixture(t, path); !strings.Contains(saved, `<codec>HEVC</codec>`) {
-		t.Error("concurrent update did not save mapped streamdetails")
+	if saved := readFixture(t, path); saved != `<movie><fileinfo/></movie>` {
+		t.Error("concurrent planning wrote NFO bytes")
+	}
+	updated := string(doc.Bytes())
+	if !strings.Contains(updated, `<codec>HEVC</codec>`) || strings.Count(updated, "<streamdetails>") != 1 {
+		t.Error("concurrent planning did not produce exactly one pending streamdetails collection")
 	}
 }
 
@@ -244,7 +256,7 @@ func TestCacheProbeFailureDoesNotMutateDocumentOrFile(t *testing.T) {
 	cache := Cache{Prober: proberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
 		return renamer.ProbeResult{}, errors.New("synthetic probe failure")
 	})}
-	if _, err := cache.Update(context.Background(), doc, mediaPath, path, config.RefreshAlways, false); err == nil || !strings.Contains(err.Error(), "synthetic probe failure") {
+	if _, err := cache.Update(context.Background(), doc, mediaPath, config.RefreshAlways); err == nil || !strings.Contains(err.Error(), "synthetic probe failure") {
 		t.Fatalf("Update error = %v", err)
 	}
 	if got := string(doc.Bytes()); got != beforeDocument {
@@ -267,7 +279,7 @@ func TestCacheRejectsInvalidPolicyAndUnavailableProber(t *testing.T) {
 			}
 			before := readFixture(t, path)
 			cache := Cache{}
-			if _, err := cache.Update(context.Background(), doc, mediaPath, path, policy, false); err == nil {
+			if _, err := cache.Update(context.Background(), doc, mediaPath, policy); err == nil {
 				t.Fatalf("Update policy %q succeeded without required valid prober", policy)
 			}
 			if got := readFixture(t, path); got != before {

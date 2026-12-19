@@ -11,8 +11,8 @@ import (
 	"rename-tool/renamer"
 )
 
-// RefreshResult describes probing and the resulting in-memory or persisted NFO
-// update. Pending is true only for a changed dry-run document.
+// RefreshResult describes probing and the resulting pending in-memory NFO
+// update. Pending is true whenever Changed is true.
 type RefreshResult struct {
 	Probed  bool
 	Changed bool
@@ -47,24 +47,22 @@ func NewConfiguredCache(cfg *config.Config, prober renamer.Prober) (*Cache, erro
 	return &Cache{Prober: limiter}, nil
 }
 
-// Cache applies probe refresh policy to NFO documents. Probing runs outside
-// documentMu and may be parallel; document reads, replacements, and atomic saves
-// are serialized within this Cache.
+// Cache applies probe refresh policy to NFO documents in memory. Probing runs
+// outside documentMu and may be parallel; document reads and replacements are
+// serialized within this Cache. Persistence is exclusively the plan Apply path.
 type Cache struct {
 	Prober renamer.Prober
 
 	documentMu sync.Mutex
 }
 
-// Update refreshes doc according to policy. Dry-run performs the same probe and
-// in-memory replacement but never saves the NFO or creates temporary files.
+// Update refreshes doc according to policy in memory and never writes files or
+// creates temporary files. Changed results are pending until Plan.Apply saves them.
 func (c *Cache) Update(
 	ctx context.Context,
 	doc *nfo.Document,
 	mediaPath string,
-	nfoPath string,
 	policy string,
-	dryRun bool,
 ) (RefreshResult, error) {
 	var result RefreshResult
 	if c == nil {
@@ -100,9 +98,6 @@ func (c *Cache) Update(
 	if policy == config.RefreshMissing && exists {
 		return result, nil
 	}
-	if !dryRun && nfoPath == "" {
-		return result, fmt.Errorf("update streamdetails: empty NFO path")
-	}
 	if c.Prober == nil {
 		return result, fmt.Errorf("update streamdetails for %s: prober is unavailable", mediaPath)
 	}
@@ -130,13 +125,7 @@ func (c *Cache) Update(
 		return result, fmt.Errorf("update streamdetails for %s: %w", mediaPath, err)
 	}
 	result.Changed = true
-	if dryRun {
-		result.Pending = true
-		return result, nil
-	}
-	if err := doc.SaveAtomic(nfoPath); err != nil {
-		return result, fmt.Errorf("save probed NFO for %s: %w", mediaPath, err)
-	}
+	result.Pending = true
 	return result, nil
 }
 
