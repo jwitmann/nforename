@@ -334,6 +334,47 @@ func TestBatchRejectsSharedContainerNFOWithoutBlockingValidUnits(t *testing.T) {
 	}
 }
 
+func TestBatchMissingConfiguredRootIsDiagnosticAndOtherRootsProceed(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	good := filepath.Join(library, "good")
+	if err := os.Mkdir(good, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, good, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, good, "Old.mkv", "media")
+	missing := filepath.Join(library, "missing")
+	cfg := batchConfig(good, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories[0].Roots = append(cfg.Categories[0].Roots, missing)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatalf("Plan aborted for a missing configured root: %v", err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError || plan.Diagnostics[0].Path != missing {
+		t.Fatalf("diagnostics = %+v, want one error diagnostic for the missing root", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(good, "New.mkv")); err != nil {
+		t.Errorf("valid root did not apply: %v", err)
+	}
+}
+
+func TestBatchExplicitMissingRootIsPlanError(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	cfg := batchConfig(root, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	missing := filepath.Join(root, "missing")
+	if _, err := planner.Plan(context.Background(), missing, Selection{File: true}); err == nil {
+		t.Fatal("explicit missing batch root did not return a plan error")
+	}
+}
+
 func TestBatchMissingNFOSkipDoesNotBlockValidMovie(t *testing.T) {
 	t.Parallel()
 

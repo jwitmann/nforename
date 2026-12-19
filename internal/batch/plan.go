@@ -78,11 +78,12 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if p == nil || p.Config == nil {
 		return nil, fmt.Errorf("batch planner requires configuration")
 	}
-	roots, err := p.scanRoots(root, selection)
+	roots, diagnostics, err := p.scanRoots(root, selection)
 	if err != nil {
 		return nil, err
 	}
-	candidates, diagnostics := p.discover(roots)
+	candidates, discoverDiagnostics := p.discover(roots)
+	diagnostics = append(diagnostics, discoverDiagnostics...)
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
 	p.planUnits(ctx, candidates, selection, &diagnostics)
@@ -114,38 +115,42 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	return &Plan{UnitPlan: combined, Diagnostics: diagnostics}, nil
 }
 
-func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, error) {
+func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []renamer.Diagnostic, error) {
 	if input != "" {
 		absolute, err := filepath.Abs(input)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		absolute = filepath.Clean(absolute)
 		category, root, err := direct.SelectCategory(p.Config, absolute)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, err := fsstate.Directory(absolute); err != nil {
-			return nil, fmt.Errorf("batch root %s: %w", absolute, err)
+			return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
 		}
 		if categoryActive(category, selection) {
-			return []scanRoot{{category: category, path: absolute, categoryRoot: root}}, nil
+			return []scanRoot{{category: category, path: absolute, categoryRoot: root}}, nil, nil
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 	var roots []scanRoot
+	var diagnostics []renamer.Diagnostic
 	for _, category := range p.Config.Categories {
 		if !categoryActive(category, selection) || !supportedKind(category.Kind) {
 			continue
 		}
 		for _, root := range category.Roots {
 			if _, err := fsstate.Directory(root); err != nil {
-				return nil, fmt.Errorf("configured root %s: %w", root, err)
+				diagnostics = append(diagnostics, renamer.Diagnostic{
+					Kind: renamer.DiagnosticError, Path: root, Message: fmt.Sprintf("configured root %v", err),
+				})
+				continue
 			}
 			roots = append(roots, scanRoot{category: category, path: filepath.Clean(root), categoryRoot: filepath.Clean(root)})
 		}
 	}
-	return roots, nil
+	return roots, diagnostics, nil
 }
 
 func supportedKind(kind config.Kind) bool {
