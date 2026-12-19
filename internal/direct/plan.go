@@ -50,6 +50,34 @@ const (
 	NFOFolderNamed
 )
 
+type directoryRead struct {
+	entries []os.DirEntry
+	err     error
+}
+
+// DirectoryCache reuses directory listings across units during one plan.
+type DirectoryCache struct {
+	entries map[string]directoryRead
+}
+
+// NewDirectoryCache creates a cache for sequential planning calls.
+func NewDirectoryCache() *DirectoryCache {
+	return &DirectoryCache{entries: make(map[string]directoryRead)}
+}
+
+// ReadDir returns cached entries or reads the directory once.
+func (c *DirectoryCache) ReadDir(path string) ([]os.DirEntry, error) {
+	if c == nil {
+		return os.ReadDir(path)
+	}
+	if cached, ok := c.entries[path]; ok {
+		return cached.entries, cached.err
+	}
+	entries, err := os.ReadDir(path)
+	c.entries[path] = directoryRead{entries: entries, err: err}
+	return entries, err
+}
+
 // UnitRequest supplies an already-associated media unit to the shared planner.
 type UnitRequest struct {
 	Category      config.Category
@@ -61,6 +89,7 @@ type UnitRequest struct {
 	Association   NFOAssociation
 	FolderNFOBase string
 	FolderValue   string
+	Directories   *DirectoryCache
 	// Refresh, when non-nil, is a probe result already computed by a batch
 	// prepass; unit planning then does not probe again.
 	Refresh *probe.RefreshResult
@@ -72,6 +101,7 @@ type mediaUnit struct {
 	nfoPath           string
 	titleFolder       string
 	companionSuffixes []string
+	directories       *DirectoryCache
 	document          *nfo.Document
 	values            render.Values
 	association       NFOAssociation
@@ -113,6 +143,7 @@ func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, err
 		document:          request.Document,
 		association:       request.Association,
 		folderNFOBase:     request.FolderNFOBase,
+		directories:       request.Directories,
 		refresh:           request.Refresh,
 		values: render.Values{
 			Documents:      documents,
@@ -250,23 +281,32 @@ func ValidateSingleEpisode(document *nfo.Document) error {
 // FindShowDocument finds the nearest tvshow.nfo at or above mediaDirectory,
 // bounded by root. It is the containment boundary for batch scans.
 func FindShowDocument(root, mediaDirectory string) (string, *nfo.Document, error) {
+	return FindShowDocumentWithCache(root, mediaDirectory, nil)
+}
+
+// FindShowDocumentWithCache is FindShowDocument with a caller-owned XML
+// document cache keyed by tvshow.nfo path.
+func FindShowDocumentWithCache(root, mediaDirectory string, cache map[string]*nfo.Document) (string, *nfo.Document, error) {
 	root = filepath.Clean(root)
 	mediaDirectory = filepath.Clean(mediaDirectory)
 	if !PathWithin(root, mediaDirectory) {
 		return "", nil, fmt.Errorf("episode media %s is outside root %s", mediaDirectory, root)
 	}
-	return findShowDocument(mediaDirectory, root)
+	return findShowDocument(mediaDirectory, root, cache)
 }
 
 // FindNearestShowDocument finds the nearest tvshow.nfo above mediaDirectory
 // without a configured-root boundary, for direct episode input.
 func FindNearestShowDocument(mediaDirectory string) (string, *nfo.Document, error) {
-	return findShowDocument(filepath.Clean(mediaDirectory), "")
+	return findShowDocument(filepath.Clean(mediaDirectory), "", nil)
 }
 
-func findShowDocument(mediaDirectory, root string) (string, *nfo.Document, error) {
+func findShowDocument(mediaDirectory, root string, cache map[string]*nfo.Document) (string, *nfo.Document, error) {
 	for current := mediaDirectory; ; current = filepath.Dir(current) {
 		candidate := filepath.Join(current, "tvshow.nfo")
+		if cached, ok := cache[candidate]; ok {
+			return current, cached, nil
+		}
 		if _, err := fsstate.RegularFile(candidate); err == nil {
 			document, err := nfo.ReadFile(candidate)
 			if err != nil {
@@ -274,6 +314,9 @@ func findShowDocument(mediaDirectory, root string) (string, *nfo.Document, error
 			}
 			if document.Root().Name.Local != "tvshow" {
 				return "", nil, fmt.Errorf("show NFO %s has root %q", candidate, document.Root().Name.Local)
+			}
+			if cache != nil {
+				cache[candidate] = document
 			}
 			return current, document, nil
 		} else if !os.IsNotExist(err) {
@@ -323,7 +366,7 @@ func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) 
 		}
 	case NFOFixed:
 	}
-	companions, err := discoverCompanions(unit.mediaPath, unit.nfoPath, oldStem, newStem, unit.companionSuffixes)
+	companions, err := discoverCompanions(unit.mediaPath, unit.nfoPath, oldStem, newStem, unit.companionSuffixes, unit.directories)
 	if err != nil {
 		return nil, err
 	}
@@ -397,25 +440,27 @@ func CombinePlans(unitPlans []*Plan, seasonFolders, titleFolders []FolderRename)
 	return combined, nil
 }
 
-func discoverCompanions(mediaPath, nfoPath, oldStem, newStem string, suffixes []string) ([]fileRename, error) {
+func discoverCompanions(mediaPath, nfoPath, oldStem, newStem string, suffixes []string, directories *DirectoryCache) ([]fileRename, error) {
 	directory := filepath.Dir(mediaPath)
-	entries, err := os.ReadDir(directory)
+	entries, err := directories.ReadDir(directory)
 	if err != nil {
 		return nil, fmt.Errorf("scan companions in %s: %w", directory, err)
 	}
 	var renames []fileRename
 	for _, entry := range entries {
-		candidate := filepath.Join(directory, entry.Name())
+		name := entry.Name()
+		candidate := filepath.Join(directory, name)
 		if candidate == mediaPath || candidate == nfoPath {
+			continue
+		}
+		targetName, matched := companionName(name, oldStem, newStem, suffixes)
+		if !matched {
 			continue
 		}
 		if _, err := fsstate.RegularFile(candidate); err != nil {
 			continue
 		}
-		targetName, matched := companionName(entry.Name(), oldStem, newStem, suffixes)
-		if matched {
-			renames = append(renames, fileRename{source: candidate, target: filepath.Join(directory, targetName)})
-		}
+		renames = append(renames, fileRename{source: candidate, target: filepath.Join(directory, targetName)})
 	}
 	return renames, nil
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"rename-tool/internal/config"
+	"rename-tool/internal/nfo"
 	"rename-tool/internal/probe"
 	"rename-tool/renamer"
 )
@@ -102,6 +103,25 @@ func TestEpisodePlanUsesShowAndEpisodeContextsWithoutWritingShowNFO(t *testing.T
 	}
 	if got := readDirectFile(t, showPath); got != `<tvshow><title>Show</title><year>2020</year></tvshow>` {
 		t.Error("show NFO changed during episode rename")
+	}
+}
+
+func TestFindShowDocumentCacheReusesParsedShowNFO(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeDirectFile(t, root, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	cache := make(map[string]*nfo.Document)
+	firstDir, first, err := FindShowDocumentWithCache(root, root, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDir, second, err := FindShowDocumentWithCache(root, root, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstDir != secondDir || first != second {
+		t.Fatalf("cached show lookup = %s/%p and %s/%p, want same parsed document", firstDir, first, secondDir, second)
 	}
 }
 
@@ -360,6 +380,30 @@ func TestPlanDirectEpisodeOutsideConfiguredRootsFindsShowNFO(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(season, "Show.2020.S01.E02"+suffix)); err != nil {
 			t.Errorf("episode outside configured roots did not rename%s: %v", suffix, err)
 		}
+	}
+}
+
+func TestDirectoryCacheReusesListingAndErrors(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	writeDirectFile(t, directory, "first.srt", "1")
+	cache := NewDirectoryCache()
+	first, err := cache.ReadDir(directory)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first ReadDir = %v, %v", first, err)
+	}
+	writeDirectFile(t, directory, "second.srt", "2")
+	cached, err := cache.ReadDir(directory)
+	if err != nil || len(cached) != 1 {
+		t.Fatalf("cached ReadDir = %v, %v, want original cached listing", cached, err)
+	}
+	missing := filepath.Join(directory, "missing")
+	if _, err := cache.ReadDir(missing); err == nil {
+		t.Fatal("ReadDir accepted missing directory")
+	}
+	if _, err := cache.ReadDir(missing); err == nil {
+		t.Fatal("cached ReadDir lost directory error")
 	}
 }
 

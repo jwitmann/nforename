@@ -231,12 +231,6 @@ func associate(root scanRoot, mediaPath string) (*candidate, *renamer.Diagnostic
 		}
 		return nil, &renamer.Diagnostic{Kind: kind, Path: mediaPath, Message: err.Error()}
 	}
-	if _, err := fsstate.RegularFile(unit.nfoPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticSkip, Path: mediaPath, Message: "required NFO is missing"}
-		}
-		return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: err.Error()}
-	}
 	return unit, nil
 }
 
@@ -282,6 +276,7 @@ func (p *Planner) resolveAssociations(candidates []*candidate, selection Selecti
 		}
 	}
 	valid := make([]*candidate, 0, len(candidates))
+	showDocuments := make(map[string]*nfo.Document)
 	for _, unit := range candidates {
 		if accepted[unit.id] == nil || invalid[unit.id] {
 			continue
@@ -291,7 +286,7 @@ func (p *Planner) resolveAssociations(candidates []*candidate, selection Selecti
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "multiple episode numbering values are unsupported or ambiguous"})
 				continue
 			}
-			showDirectory, showDocument, err := direct.FindShowDocument(unit.boundary, filepath.Dir(unit.mediaPath))
+			showDirectory, showDocument, err := direct.FindShowDocumentWithCache(unit.boundary, filepath.Dir(unit.mediaPath), showDocuments)
 			if err != nil {
 				kind := renamer.DiagnosticError
 				if errors.Is(err, os.ErrNotExist) {
@@ -616,6 +611,7 @@ func episodeSeason(unit *candidate) (int64, error) {
 }
 
 func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) {
+	directories := direct.NewDirectoryCache()
 	for _, unit := range candidates {
 		if !unit.included {
 			continue
@@ -636,7 +632,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 			Category: category, MediaPath: unit.mediaPath, NFOPath: unit.nfoPath,
 			TitleFolder: filepath.Base(unit.titlePath), Document: unit.document, Documents: unit.documents,
 			Association: unit.association, FolderNFOBase: folderBase, FolderValue: folderValue,
-			Refresh: unit.refresh,
+			Directories: directories, Refresh: unit.refresh,
 		})
 		if err != nil {
 			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
