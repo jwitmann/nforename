@@ -363,7 +363,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 	invalidGroups := make(map[string]bool)
 	invalid := make(map[int]bool)
 	for _, unit := range candidates {
-		if unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
+		if unit.titlePath == filepath.Clean(unit.categoryRoot) || unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
 			continue
 		}
 		name, err := renderFolder(unit)
@@ -509,7 +509,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 		folderValue := ""
 		if selection.Folder && unit.folderName != "" {
 			folderValue = unit.folderName
-			if unit.folderName != filepath.Base(unit.titlePath) {
+			if unit.titlePath != filepath.Clean(unit.categoryRoot) && unit.folderName != filepath.Base(unit.titlePath) {
 				folderBase = unit.folderName
 			}
 		}
@@ -540,7 +540,7 @@ func folderOperations(candidates []*candidate, selection Selection) (seasons, ti
 			}
 			seasonOwners[unit.seasonPath][unit.id] = struct{}{}
 		}
-		if selection.Folder && unit.folderName != "" && unit.folderName != filepath.Base(unit.titlePath) {
+		if selection.Folder && unit.titlePath != filepath.Clean(unit.categoryRoot) && unit.folderName != "" && unit.folderName != filepath.Base(unit.titlePath) {
 			if titleOwners[unit.titlePath] == nil {
 				titleOwners[unit.titlePath] = make(map[int]struct{})
 			}

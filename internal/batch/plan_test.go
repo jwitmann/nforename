@@ -53,6 +53,124 @@ func TestShowBatchAppliesFilesSeasonThenTitleFolder(t *testing.T) {
 	}
 }
 
+func TestBatchDoesNotRenameConfiguredRootAsTitleFolder(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>Loose</title></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "loose")
+	child := filepath.Join(library, "Child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, child, "movie.nfo", `<movie><title>NewChild</title></movie>`)
+	writeBatchFile(t, child, "movie.mkv", "child")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range plan.UnitPlan.Core.Operations {
+		if operation.OldPath == library {
+			t.Fatalf("configured root %s is planned as a title rename", library)
+		}
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Loose.mkv")); err != nil {
+		t.Errorf("loose root movie file operation did not proceed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "NewChild", "NewChild.mkv")); err != nil {
+		t.Errorf("valid child title folder did not rename: %v", err)
+	}
+	if _, err := os.Stat(child); !os.IsNotExist(err) {
+		t.Errorf("old child title folder remains after valid rename")
+	}
+	if _, err := os.Stat(library); err != nil {
+		t.Fatalf("configured root missing after apply: %v", err)
+	}
+}
+
+func TestBatchDoesNotRenameShowRootAsTitleFolder(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "tvshow.nfo", `<tvshow><title>Renamed</title></tvshow>`)
+	writeBatchFile(t, library, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, library, "Old.mkv", "episode")
+	cfg := batchConfig(library, config.KindShow, `${tvshow.title}`, "", "")
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("show root produced title operations: %+v", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "tvshow.nfo")); err != nil {
+		t.Errorf("show root was moved: %v", err)
+	}
+}
+
+func TestBatchRootLooseFilesDoNotShareTitleGroup(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "A.nfo", `<movie><title>One</title></movie>`)
+	writeBatchFile(t, library, "A.mkv", "A")
+	writeBatchFile(t, library, "B.nfo", `<movie><title>Two</title></movie>`)
+	writeBatchFile(t, library, "B.mkv", "B")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${folder}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 4 {
+		t.Errorf("loose root diagnostics/operations = %+v/%+v, want independent file pairs", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"One.mkv", "One.nfo", "Two.mkv", "Two.nfo"} {
+		if _, err := os.Stat(filepath.Join(library, name)); err != nil {
+			t.Errorf("loose root file %s did not rename independently: %v", name, err)
+		}
+	}
+}
+
+func TestBatchRootFolderNamedNFODoesNotRenameAtExplicitRoot(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folderNFO := filepath.Base(library) + ".nfo"
+	writeBatchFile(t, library, folderNFO, `<movie><title>Renamed</title></movie>`)
+	writeBatchFile(t, library, "Clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), library, Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Renamed.mkv")); err != nil {
+		t.Errorf("root media file operation did not proceed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(library, folderNFO)); err != nil {
+		t.Errorf("root folder-named NFO was renamed without a title-folder operation: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Renamed.nfo")); !os.IsNotExist(err) {
+		t.Error("root folder-named NFO acquired the phantom folder basename")
+	}
+}
+
 func TestMovieBatchKeepsMovieNFOTitleFixed(t *testing.T) {
 	t.Parallel()
 
@@ -430,10 +548,14 @@ func TestBatchInvalidFolderDiagnosticsAreRepeatable(t *testing.T) {
 	t.Parallel()
 
 	library := t.TempDir()
-	writeBatchFile(t, library, "A.nfo", `<movie><title>One</title></movie>`)
-	writeBatchFile(t, library, "A.mkv", "A")
-	writeBatchFile(t, library, "B.nfo", `<movie><title>Two</title></movie>`)
-	writeBatchFile(t, library, "B.mkv", "B")
+	group := filepath.Join(library, "Group")
+	if err := os.Mkdir(group, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, group, "A.nfo", `<movie><title>One</title></movie>`)
+	writeBatchFile(t, group, "A.mkv", "A")
+	writeBatchFile(t, group, "B.nfo", `<movie><title>Two</title></movie>`)
+	writeBatchFile(t, group, "B.mkv", "B")
 	cfg := batchConfig(library, config.KindMovie, `${movie.title}`, "", "")
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
 	first, err := planner.Plan(context.Background(), "", Selection{Folder: true})
@@ -454,7 +576,7 @@ func TestBatchInvalidFolderDiagnosticsAreRepeatable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"A.nfo", "A.mkv", "B.nfo", "B.mkv"} {
-		if _, err := os.Stat(filepath.Join(library, name)); err != nil {
+		if _, err := os.Stat(filepath.Join(group, name)); err != nil {
 			t.Errorf("invalid title source %s changed: %v", name, err)
 		}
 	}
