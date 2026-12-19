@@ -78,6 +78,12 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if p == nil || p.Config == nil {
 		return nil, fmt.Errorf("batch planner requires configuration")
 	}
+	if ctx == nil {
+		return nil, fmt.Errorf("batch planner requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	roots, diagnostics, err := p.scanRoots(root, selection)
 	if err != nil {
 		return nil, err
@@ -85,17 +91,28 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	directories := direct.NewDirectoryCache()
 	candidates, discoverDiagnostics := p.discover(roots, selection, directories)
 	diagnostics = append(diagnostics, discoverDiagnostics...)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p.probeUnits(ctx, candidates, selection, &diagnostics)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
 	planningPaths := fsstate.NewCache()
-	p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths, directories)
+	if err := p.planUnits(ctx, candidates, selection, &diagnostics, planningPaths, directories); err != nil {
+		return nil, err
+	}
 	seasonGroups, titleGroups := folderOperations(candidates, selection)
 	included := make(map[int]bool, len(candidates))
 	for _, unit := range candidates {
 		included[unit.id] = unit.included
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		collisions, err := collisionOwners(buildRenameOwners(candidates, seasonGroups, titleGroups, included), planningPaths)
 		if err != nil {
 			return nil, err
@@ -174,6 +191,7 @@ func categoryActive(category config.Category, selection Selection) bool {
 type discovery struct {
 	directories *direct.DirectoryCache
 	extensions  []string
+	visitedDirs map[string]struct{}
 	seen        []os.FileInfo
 	candidates  []*candidate
 	diagnostics []renamer.Diagnostic
@@ -183,6 +201,7 @@ func (p *Planner) discover(roots []scanRoot, selection Selection, directories *d
 	scan := &discovery{
 		directories: directories,
 		extensions:  direct.SupportedMediaExtensions(p.Config),
+		visitedDirs: make(map[string]struct{}),
 	}
 	for _, root := range roots {
 		scan.walk(root, root.path)
@@ -191,6 +210,11 @@ func (p *Planner) discover(roots []scanRoot, selection Selection, directories *d
 }
 
 func (d *discovery) walk(root scanRoot, directory string) {
+	clean := filepath.Clean(directory)
+	if _, visited := d.visitedDirs[clean]; visited {
+		return
+	}
+	d.visitedDirs[clean] = struct{}{}
 	entries, err := d.directories.ReadDir(directory)
 	if err != nil {
 		d.diagnostics = append(d.diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: directory, Message: err.Error()})
@@ -611,8 +635,11 @@ func episodeSeason(unit *candidate) (int64, error) {
 	return season, nil
 }
 
-func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache, directories *direct.DirectoryCache) {
+func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic, paths *fsstate.Cache, directories *direct.DirectoryCache) error {
 	for _, unit := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !unit.included {
 			continue
 		}
@@ -641,6 +668,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 		}
 		unit.unitPlan = plan
 	}
+	return nil
 }
 
 func folderOperations(candidates []*candidate, selection Selection) (seasons, titles []folderGroup) {

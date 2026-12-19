@@ -440,8 +440,10 @@ avoids silently deleting Japanese or other titles.
 
 After cleanup, a result must be a single non-empty path component. Empty names,
 `.`, `..`, NUL, `/`, `\\`, platform-reserved device names, trailing Windows
-spaces/dots, and control characters are rejected. Cleanup is not permission to
-create directories, traverse upward, or relocate outside the current parent.
+spaces/dots, control characters, and components longer than 255 bytes are
+rejected. Cleanup is not permission to create directories, traverse upward, or
+relocate outside the current parent. Final rename targets are also length-checked
+before collision validation.
 Characters illegal for the actual target filesystem but not covered by config
 cause a visible error; the tool does not silently invent another title.
 

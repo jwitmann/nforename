@@ -109,6 +109,16 @@ func TestValidateComponentAcceptsPortableNames(t *testing.T) {
 	}
 }
 
+func TestValidateComponentRejectsOverlongValue(t *testing.T) {
+	t.Parallel()
+
+	value := strings.Repeat("a", MaxComponentBytes+1)
+	err := ValidateComponent(value)
+	if err == nil || !strings.Contains(err.Error(), "255") {
+		t.Fatalf("ValidateComponent(overlong) error = %v, want length error", err)
+	}
+}
+
 func TestCleanupCanMakeAnUnsafeResult(t *testing.T) {
 	t.Parallel()
 

@@ -1190,6 +1190,28 @@ func TestBatchSelectsCategoryByNFOKindAcrossConfiguredRoots(t *testing.T) {
 	}
 }
 
+func TestBatchNestedOverlappingRootsProcessMediaOnce(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	nested := filepath.Join(library, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, nested, "Old.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	cfg.Categories[0].Roots = []string{library, nested}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want media processed once", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+}
+
 func TestBatchExplicitRootOutsideConfiguredRootsUsesNFOKind(t *testing.T) {
 	t.Parallel()
 

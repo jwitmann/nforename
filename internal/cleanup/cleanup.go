@@ -71,6 +71,8 @@ func (c *Cleaner) Clean(value string) (string, error) {
 	return value, nil
 }
 
+const MaxComponentBytes = 255
+
 // ValidateComponent rejects traversal, separators, control characters, and
 // Windows-unsafe names regardless of the host operating system.
 func ValidateComponent(value string) error {
@@ -82,6 +84,9 @@ func ValidateComponent(value string) error {
 	}
 	if value == "" {
 		return invalid("empty name")
+	}
+	if len(value) > MaxComponentBytes {
+		return invalid("longer than 255 bytes")
 	}
 	if value == "." || value == ".." {
 		return invalid("relative path component")

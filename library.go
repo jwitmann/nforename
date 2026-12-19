@@ -95,6 +95,9 @@ func (p *Planner) PlanDirect(ctx context.Context, input string) (*Plan, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("plan direct requires a non-nil context")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	planned, err := (&direct.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, input)
 	if err != nil {
 		return nil, err
@@ -120,6 +123,9 @@ func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selectio
 	}
 	if ctx == nil {
 		return nil, nil, fmt.Errorf("plan batch requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, root, batch.Selection(selection))
 	if err != nil {

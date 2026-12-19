@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"rename-tool/internal/cleanup"
 	"rename-tool/internal/fsstate"
 )
 
@@ -100,6 +101,9 @@ func prepareRenameSources(input []fileRename, cache *fsstate.Cache) ([]fileRenam
 		}
 		rename.source = filepath.Clean(source)
 		rename.target = filepath.Clean(target)
+		if len(filepath.Base(rename.target)) > cleanup.MaxComponentBytes {
+			return nil, nil, nil, fmt.Errorf("rename target %s has a component longer than %d bytes", rename.target, cleanup.MaxComponentBytes)
+		}
 		if rename.source == rename.target {
 			continue
 		}

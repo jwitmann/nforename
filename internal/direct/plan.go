@@ -144,8 +144,17 @@ func (p *Planner) Plan(ctx context.Context, input string) (*Plan, error) {
 	if p == nil || p.Config == nil {
 		return nil, fmt.Errorf("direct planner requires configuration")
 	}
+	if ctx == nil {
+		return nil, fmt.Errorf("direct planner requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	unit, err := p.resolveUnit(input)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return p.planUnit(ctx, unit)

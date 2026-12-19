@@ -3,6 +3,7 @@ package renametool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -264,6 +265,26 @@ func TestPlannerRejectsNilContext(t *testing.T) {
 
 func missingPlanContext() context.Context {
 	return nil
+}
+
+func TestPlannerHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLibraryFile(t, root, "Old.nfo", `<movie><title>New</title></movie>`)
+	mediaPath := writeLibraryFile(t, root, "Old.mkv", "media")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := planner.PlanDirect(ctx, mediaPath); !errors.Is(err, context.Canceled) {
+		t.Fatalf("PlanDirect canceled error = %v, want context.Canceled", err)
+	}
+	if _, _, err := planner.PlanBatch(ctx, "", Selection{File: true}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("PlanBatch canceled error = %v, want context.Canceled", err)
+	}
 }
 
 func TestPlannerBatchDefaultsAndExplicitSelection(t *testing.T) {

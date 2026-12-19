@@ -179,6 +179,17 @@ func TestRenamePlanRejectsChangedSourceAndLateTarget(t *testing.T) {
 	})
 }
 
+func TestPlanRenamesRejectsOverlongTargetComponent(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	source := writeDirectFile(t, directory, "source.mkv", "media")
+	target := filepath.Join(directory, strings.Repeat("a", 256)+".mkv")
+	if _, err := planRenames([]fileRename{{source: source, target: target}}); err == nil || !strings.Contains(err.Error(), "255") {
+		t.Fatalf("planRenames error = %v, want component length error", err)
+	}
+}
+
 func TestCombinePlansCapturesFreshSourceBaseline(t *testing.T) {
 	t.Parallel()
 
