@@ -231,7 +231,7 @@ func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
 		}
 		unit.titleFolder = filepath.Base(filepath.Dir(mediaPath))
 		unit.values.Documents[expectedRoot] = document
-	case config.KindShow:
+	case config.KindTV, config.KindShow:
 		if document.Root().Name.Local != "episodedetails" {
 			return nil, fmt.Errorf("direct episode NFO %s has root %q", nfoPath, document.Root().Name.Local)
 		}

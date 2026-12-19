@@ -15,16 +15,19 @@ func TestExampleConfigLoads(t *testing.T) {
 	if !cfg.Batch.Folder || !cfg.Batch.Season || !cfg.Batch.File {
 		t.Errorf("example batch = %+v, want all operations", cfg.Batch)
 	}
-	if len(cfg.Categories) != 4 {
-		t.Fatalf("example categories = %d, want 4", len(cfg.Categories))
+	if len(cfg.Categories) != 3 {
+		t.Fatalf("example categories = %d, want 3", len(cfg.Categories))
 	}
 	for i, category := range cfg.Categories {
 		if len(category.MediaExtensions) == 0 {
 			t.Errorf("example category %d has no media allowlist", i)
 		}
 	}
-	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindShow || cfg.Categories[2].Kind != KindShow || cfg.Categories[3].Kind != KindMusicVideo {
-		t.Errorf("example kinds = %q, %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind, cfg.Categories[3].Kind)
+	if cfg.Categories[0].Kind != KindMovie || cfg.Categories[1].Kind != KindTV || cfg.Categories[2].Kind != KindMusicVideo {
+		t.Errorf("example kinds = %q, %q, %q", cfg.Categories[0].Kind, cfg.Categories[1].Kind, cfg.Categories[2].Kind)
+	}
+	if roots := cfg.Categories[1].Roots; len(roots) != 4 || roots[0] != "/mnt/e/tvrip" || roots[2] != "/mnt/e/anime" {
+		t.Errorf("example tv roots = %v, want merged TV and anime roots", roots)
 	}
 	if cfg.Categories[0].Templates.File != "${folder}.${video.height}.${video.codec}.${audio.codec}" {
 		t.Errorf("movie file naming pattern = %q, want folder alias without a duplicated year", cfg.Categories[0].Templates.File)
@@ -148,10 +151,30 @@ func TestValidateAllowsSameExtensionInDifferentCategories(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Categories = []Category{
 		{Name: "movies", Kind: KindMovie, MediaExtensions: []string{".mkv"}},
-		{Name: "tv", Kind: KindShow, MediaExtensions: []string{".mkv"}},
+		{Name: "tv", Kind: KindTV, MediaExtensions: []string{".mkv"}},
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate cross-category extension reuse: %v", err)
+	}
+}
+
+func TestValidateAcceptsTVKindAndLegacyShowAlias(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range []Kind{KindTV, KindShow} {
+		cfg := DefaultConfig()
+		cfg.Categories = []Category{{
+			Name:            "tv",
+			Kind:            kind,
+			MediaExtensions: []string{".mkv"},
+			Templates:       Templates{Season: `S${season, "%02d"}`},
+		}}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("Validate kind %q: %v", kind, err)
+		}
+		if !kind.Episodic() || !kind.Supported() {
+			t.Errorf("kind %q must be supported episodic behavior", kind)
+		}
 	}
 }
 
@@ -184,10 +207,22 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{name: "unnamed category", mutate: func(c *Config) { c.Categories = []Category{{Kind: KindMovie}} }, wantErr: "name"},
 		{name: "bad kind", mutate: func(c *Config) { c.Categories = []Category{{Name: "x", Kind: "unknown"}} }, wantErr: "unsupported kind"},
 		{name: "relative root", mutate: func(c *Config) { c.Categories = []Category{{Name: "x", Kind: KindMovie, Roots: []string{"relative"}}} }, wantErr: "absolute"},
+		{name: "duplicate tv kind", mutate: func(c *Config) {
+			c.Categories = []Category{
+				{Name: "tv", Kind: KindTV, MediaExtensions: []string{".mkv"}},
+				{Name: "anime", Kind: KindTV, MediaExtensions: []string{".mkv"}},
+			}
+		}, wantErr: `duplicate category kind "tv"`},
+		{name: "duplicate legacy show kind", mutate: func(c *Config) {
+			c.Categories = []Category{
+				{Name: "tv", Kind: KindTV, MediaExtensions: []string{".mkv"}},
+				{Name: "anime", Kind: KindShow, MediaExtensions: []string{".mkv"}},
+			}
+		}, wantErr: `duplicate category kind "tv"`},
 		{name: "cross-category duplicate root", mutate: func(c *Config) {
 			c.Categories = []Category{
 				{Name: "movies", Kind: KindMovie, Roots: []string{"/mnt/media"}},
-				{Name: "tv", Kind: KindShow, Roots: []string{"/mnt/a/../media"}},
+				{Name: "tv", Kind: KindTV, Roots: []string{"/mnt/a/../media"}},
 			}
 		}, wantErr: "duplicate root"},
 		{name: "movie season", mutate: func(c *Config) {

@@ -110,7 +110,7 @@ A missing file yields neutral defaults: no roots, media extensions, categories,
 or active templates. It is not created automatically. Unknown or case-variant
 JSON keys, duplicate JSON keys, null values, non-object top-level values,
 malformed JSON, trailing JSON documents, invalid RE2 patterns, duplicate
-extensions/category names/roots, relative roots, and invalid probe settings
+extensions/category names/category kinds/roots, relative roots, and invalid probe settings
 are errors. Omitted fields retain defaults.
 
 Default batch selection is folder + season + file. Default probe policy is
@@ -160,18 +160,18 @@ paths are examples only; code contains no hardcoded library roots.
 }
 ```
 
-Category names are user-defined and unique. `kind` selects behavior. Target
+Category names are user-defined and unique, and each supported kind may be
+configured at most once (one category per kind). `kind` selects behavior. Target
 model: kind is read from the mandatory NFO and selects the single category
-configured for that kind (one category per kind). Supported kinds:
+configured for that kind. Supported kinds:
 
 - `movie`: movie sidecar/container NFO and title-folder semantics;
 - `tv`: episodics — TV and anime alike; `tvshow.nfo` plus episode sidecars
-  (config kind `show` is the current spelling and becomes `tv`);
+  (legacy config kind `show` is accepted as an alias for `tv`);
 - `musicvideo`: same-basename music-video NFO, without a Kodi database.
 
-The example's separate `tv` and `anime` categories collapse into one episodic
-category under the target model; the distinction was only ever a template/root
-grouping, not a behavioral kind.
+The example uses one `tv` category covering both TV and anime roots; anime is
+not a separate behavioral kind.
 
 Configured roots are default scan targets for bare `--batch`, not a registry of
 libraries the tool is limited to. Any explicit path is valid input; a path

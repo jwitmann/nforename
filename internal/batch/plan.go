@@ -129,7 +129,7 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 		if err != nil {
 			return nil, nil, err
 		}
-		if !supportedKind(category.Kind) {
+		if !category.Kind.Supported() {
 			return nil, nil, nil
 		}
 		if _, err := fsstate.Directory(absolute); err != nil {
@@ -143,7 +143,7 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 	var roots []scanRoot
 	var diagnostics []renamer.Diagnostic
 	for _, category := range p.Config.Categories {
-		if !categoryActive(category, selection) || !supportedKind(category.Kind) {
+		if !categoryActive(category, selection) || !category.Kind.Supported() {
 			continue
 		}
 		for _, root := range category.Roots {
@@ -157,10 +157,6 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 		}
 	}
 	return roots, diagnostics, nil
-}
-
-func supportedKind(kind config.Kind) bool {
-	return kind == config.KindMovie || kind == config.KindShow || kind == config.KindMusicVideo
 }
 
 func categoryActive(category config.Category, selection Selection) bool {
@@ -189,7 +185,7 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: err.Error()})
 				return nil
 			}
-			if !supportedKind(category.Kind) {
+			if !category.Kind.Supported() {
 				return nil
 			}
 			if !direct.IsMediaExtension(filepath.Ext(path), category.MediaExtensions) {
@@ -236,7 +232,7 @@ func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[strin
 	case config.KindMusicVideo:
 		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
 		unit.titlePath = filepath.Dir(mediaPath)
-	case config.KindShow:
+	case config.KindTV, config.KindShow:
 		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
 		unit.showRoot, unit.titlePath, err = showRoot(root.categoryRoot, filepath.Dir(mediaPath), showCache)
 		if err == nil {
@@ -295,7 +291,7 @@ func resolveAssociations(candidates []*candidate, diagnostics []renamer.Diagnost
 		}
 		unit.document = document
 		unit.documents[document.Root().Name.Local] = document
-		if unit.category.Kind == config.KindShow {
+		if unit.category.Kind.Episodic() {
 			if err := direct.ValidateSingleEpisode(document); err != nil {
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "multiple episode numbering values are unsupported or ambiguous"})
 				continue
@@ -332,7 +328,7 @@ func sortedFallbackKeys(groups map[string][]int) []string {
 func validRoot(unit *candidate, document *nfo.Document) bool {
 	return (unit.category.Kind == config.KindMovie && document.Root().Name.Local == "movie") ||
 		(unit.category.Kind == config.KindMusicVideo && document.Root().Name.Local == "musicvideo") ||
-		(unit.category.Kind == config.KindShow && document.Root().Name.Local == "episodedetails")
+		(unit.category.Kind.Episodic() && document.Root().Name.Local == "episodedetails")
 }
 
 func movieNFO(mediaPath string) (string, direct.NFOAssociation, error) {

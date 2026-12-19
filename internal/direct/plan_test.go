@@ -86,7 +86,7 @@ func TestEpisodePlanUsesShowAndEpisodeContextsWithoutWritingShowNFO(t *testing.T
 	showPath := writeDirectFile(t, root, "tvshow.nfo", `<tvshow><title>Show</title><year>2020</year></tvshow>`)
 	writeDirectFile(t, season, "Old.nfo", `<episodedetails><season>1</season><episode>2</episode><fileinfo><streamdetails><video><codec>HEVC</codec></video></streamdetails></fileinfo></episodedetails>`)
 	writeDirectFile(t, season, "Old.mkv", "episode")
-	cfg := directConfig(root, config.KindShow, `${tvshow.title}.${tvshow.year}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.codec}`)
+	cfg := directConfig(root, config.KindTV, `${tvshow.title}.${tvshow.year}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.codec}`)
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
 	plan, err := planner.Plan(context.Background(), filepath.Join(season, "Old.mkv"))
 	if err != nil {

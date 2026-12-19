@@ -28,7 +28,7 @@ func TestShowBatchAppliesFilesSeasonThenTitleFolder(t *testing.T) {
 		writeBatchFile(t, season, stem+".nfo", `<episodedetails><season>1</season><episode>`+string(rune('0'+episode))+`</episode><fileinfo><streamdetails><video><codec>HEVC</codec></video></streamdetails></fileinfo></episodedetails>`)
 		writeBatchFile(t, season, stem+".mkv", "episode")
 	}
-	cfg := batchConfig(library, config.KindShow, `${tvshow.title}.${tvshow.year}`, `S${season, "%02d"}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.codec}`)
+	cfg := batchConfig(library, config.KindTV, `${tvshow.title}.${tvshow.year}`, `S${season, "%02d"}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.codec}`)
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
 	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, Season: true, File: true})
 	if err != nil {

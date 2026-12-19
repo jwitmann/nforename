@@ -40,24 +40,8 @@
     },
     {
       "name": "tv",
-      "kind": "show",
-      "roots": ["/mnt/e/tvrip", "/mnt/e/archive/TV"],
-      "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"],
-      "templates": {
-        "folder": "${tvshow.title}.${tvshow.year}",
-        "season": "S${season, \"%02d\"}",
-        "file": "${folder}.S${season, \"%02d\"}.E${episode, \"%02d\"}.${video.height}.${video.codec}.${audio.codec}"
-      },
-      "cleanup": {
-        "folder": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
-        "season": {"replace": [], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false},
-        "file": {"replace": [{"pattern": "[ _,]", "with": "."}], "space_replacement": "", "colon_replacement": "-", "ascii_folding": false}
-      }
-    },
-    {
-      "name": "anime",
-      "kind": "show",
-      "roots": ["/mnt/e/anime", "/mnt/e/archive/ANIME"],
+      "kind": "tv",
+      "roots": ["/mnt/e/tvrip", "/mnt/e/archive/TV", "/mnt/e/anime", "/mnt/e/archive/ANIME"],
       "media_extensions": [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"],
       "templates": {
         "folder": "${tvshow.title}.${tvshow.year}",

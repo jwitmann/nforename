@@ -24,16 +24,36 @@ const (
 	RefreshNever   = "never"
 )
 
-// Kind determines discovery and NFO association semantics. Anime uses KindShow
-// with its own category name, roots, and templates.
+// Kind determines discovery and NFO association semantics. Episodic content
+// (TV and anime alike) uses KindTV; KindShow is accepted as a legacy alias.
 type Kind string
 
 const (
 	KindMovie      Kind = "movie"
-	KindShow       Kind = "show"
+	KindTV         Kind = "tv"
+	KindShow       Kind = "show" // legacy spelling for KindTV
 	KindMusicVideo Kind = "musicvideo"
 	KindAudio      Kind = "audio"
 )
+
+// Episodic reports whether kind represents episodic shows (TV and anime alike).
+func (k Kind) Episodic() bool {
+	return k == KindTV || k == KindShow
+}
+
+// Supported reports whether kind has an implemented workflow. Audio is legacy
+// and inert; only the NFO roots movie, episodedetails, and musicvideo select it.
+func (k Kind) Supported() bool {
+	return k == KindMovie || k.Episodic() || k == KindMusicVideo
+}
+
+// canonicalKind folds the legacy show spelling into tv for uniqueness checks.
+func canonicalKind(k Kind) Kind {
+	if k == KindShow {
+		return KindTV
+	}
+	return k
+}
 
 // Batch selects operations used by --batch when no operation flags are given.
 type Batch struct {
@@ -273,9 +293,14 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	seenNames := make(map[string]struct{}, len(c.Categories))
+	return validateCategories(c.Categories)
+}
+
+func validateCategories(categories []Category) error {
+	seenNames := make(map[string]struct{}, len(categories))
+	seenKinds := make(map[Kind]string, len(categories))
 	rootOwners := make(map[string]string)
-	for i, category := range c.Categories {
+	for i, category := range categories {
 		if err := validateStrings(fmt.Sprintf("categories[%d].media_extensions", i), category.MediaExtensions, true); err != nil {
 			return err
 		}
@@ -286,15 +311,22 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("duplicate category name %q", category.Name)
 		}
 		seenNames[category.Name] = struct{}{}
-		switch category.Kind {
-		case KindMovie, KindMusicVideo, KindAudio:
+		if category.Kind.Supported() {
+			canonical := canonicalKind(category.Kind)
+			if owner, exists := seenKinds[canonical]; exists {
+				return fmt.Errorf("duplicate category kind %q in categories %q and %q", canonical, owner, category.Name)
+			}
+			seenKinds[canonical] = category.Name
+		}
+		switch {
+		case category.Kind.Episodic():
+		case category.Kind == KindMovie || category.Kind == KindMusicVideo || category.Kind == KindAudio:
 			if category.Templates.Season != "" {
-				return fmt.Errorf("category %q: season template requires kind %q", category.Name, KindShow)
+				return fmt.Errorf("category %q: season template requires an episodic kind such as %q", category.Name, KindTV)
 			}
 			if category.Kind == KindMusicVideo && category.Templates.Folder != "" {
 				return fmt.Errorf("category %q: folder template is unsupported for kind %q", category.Name, KindMusicVideo)
 			}
-		case KindShow:
 		default:
 			return fmt.Errorf("category %q has unsupported kind %q", category.Name, category.Kind)
 		}
