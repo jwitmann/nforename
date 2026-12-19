@@ -262,12 +262,38 @@ func TestRunBatchExplicitFalseOperationsDoNotUseDefaults(t *testing.T) {
 	}
 }
 
-func TestRunBatchRootOutsideConfigurationIsUsageError(t *testing.T) {
+func TestRunBatchPlanFailureExitsOneLikeDirect(t *testing.T) {
 	t.Parallel()
 
 	_, configPath, _, _ := directCLIFixture(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--batch", "--config", configPath, t.TempDir()}, &stdout, &stderr); code != 2 {
-		t.Fatalf("outside root code = %d, want 2", code)
+	if code := run([]string{"--batch", "--config", configPath, t.TempDir()}, &stdout, &stderr); code != 1 {
+		t.Fatalf("outside root code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "outside configured category roots") {
+		t.Errorf("stderr = %q, want path diagnostic", stderr.String())
+	}
+}
+
+func TestRunHelpWorksWithOtherFlags(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"--help"},
+		{"-h"},
+		{"--dry-run", "--help"},
+		{"--batch", "--help"},
+		{"--batch", "--folder", "--help"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Errorf("run(%v) code = %d, want 0; stderr = %q", args, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "--batch") || !strings.Contains(stdout.String(), "--file <nfo|media|basename>") {
+			t.Errorf("run(%v) stdout = %q, want help text", args, stdout.String())
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("run(%v) stderr = %q, want empty", args, stderr.String())
+		}
 	}
 }

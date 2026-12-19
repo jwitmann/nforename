@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -29,12 +30,6 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		if _, err := io.WriteString(stdout, helpText); err != nil {
-			return 1
-		}
-		return 0
-	}
 	if batchRequested(args) {
 		return runBatch(args, stdout, stderr)
 	}
@@ -43,8 +38,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	configPath := flags.String("config", config.DefaultPath, "configuration path")
 	dryRun := flags.Bool("dry-run", false, "plan without writing")
 	file := flags.String("file", "", "direct NFO, media, or basename")
-	if err := flags.Parse(args); err != nil {
-		return usageError(stderr, err)
+	if code, ok := parseArgs(flags, args, stdout, stderr); !ok {
+		return code
 	}
 	if *file == "" || len(flags.Args()) != 0 {
 		return usageError(stderr, fmt.Errorf("exactly one direct --file path is required"))
@@ -79,8 +74,8 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 	folder := flags.Bool("folder", false, "folder operation")
 	season := flags.Bool("season", false, "season operation")
 	file := flags.Bool("file", false, "file operation")
-	if err := flags.Parse(args); err != nil {
-		return usageError(stderr, err)
+	if code, ok := parseArgs(flags, args, stdout, stderr); !ok {
+		return code
 	}
 	if !*enabled || len(flags.Args()) > 1 {
 		return usageError(stderr, fmt.Errorf("batch accepts at most one positional root"))
@@ -105,7 +100,7 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 	}
 	plan, err := (&batch.Planner{Config: cfg, Cache: cache}).Plan(context.Background(), root, selection)
 	if err != nil {
-		return usageError(stderr, err)
+		return itemError(stderr, err)
 	}
 	hasErrors, err := writeDiagnostics(stderr, plan.Diagnostics)
 	if err != nil {
@@ -116,6 +111,21 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return code
+}
+
+// parseArgs reports whether to continue execution. Requested help prints the
+// help text and exits 0 regardless of which other flags are present.
+func parseArgs(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) (int, bool) {
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			if _, writeErr := io.WriteString(stdout, helpText); writeErr != nil {
+				return 1, false
+			}
+			return 0, false
+		}
+		return usageError(stderr, err), false
+	}
+	return 0, true
 }
 
 func loadExecutionConfig(path string, stderr io.Writer) (*config.Config, *probe.Cache, int) {
