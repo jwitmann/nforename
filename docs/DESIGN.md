@@ -460,7 +460,11 @@ independent of any flag:
 - with `--batch`, `--file` selects the **rename files** operation and the
   optional positional argument is the batch root;
 - without `--batch`, `--file` selects direct mode and one positional
-  NFO/media/basename path is required.
+  NFO/media/basename path is required;
+- `--folder` or `--season` also implies batch mode;
+- when no mode/operation flag is given, an existing directory path infers batch
+  mode, while an existing file or `<path>.nfo` basename infers direct mode;
+- a missing or ambiguous path requires `--batch` or `--file` to choose the mode.
 
 Examples:
 

@@ -159,6 +159,53 @@ func TestCLIProbeHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+func TestRunInfersModeFromExistingPositionalPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("directory infers batch", func(t *testing.T) {
+		root, configPath, _, _ := directCLIFixture(t)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"--config", configPath, root}, &stdout, &stderr); code != 0 {
+			t.Fatalf("inferred batch code = %d, stderr = %q", code, stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, "New.mkv")); err != nil {
+			t.Errorf("inferred batch did not rename media: %v", err)
+		}
+	})
+	t.Run("file infers direct", func(t *testing.T) {
+		root, configPath, mediaPath, _ := directCLIFixture(t)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"--config", configPath, mediaPath}, &stdout, &stderr); code != 0 {
+			t.Fatalf("inferred direct code = %d, stderr = %q", code, stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, "New.mkv")); err != nil {
+			t.Errorf("inferred direct did not rename media: %v", err)
+		}
+	})
+	t.Run("basename infers direct", func(t *testing.T) {
+		root, configPath, _, _ := directCLIFixture(t)
+		var stdout, stderr bytes.Buffer
+		input := filepath.Join(root, "Old")
+		if code := run([]string{"--config", configPath, input}, &stdout, &stderr); code != 0 {
+			t.Fatalf("inferred basename code = %d, stderr = %q", code, stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, "New.mkv")); err != nil {
+			t.Errorf("inferred basename did not rename media: %v", err)
+		}
+	})
+	t.Run("missing path requires explicit mode", func(t *testing.T) {
+		root, configPath, _, _ := directCLIFixture(t)
+		var stdout, stderr bytes.Buffer
+		missing := filepath.Join(root, "Missing")
+		if code := run([]string{"--config", configPath, missing}, &stdout, &stderr); code != 2 {
+			t.Fatalf("missing path code = %d, want 2; stderr = %q", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "--batch") || !strings.Contains(stderr.String(), "--file") {
+			t.Errorf("stderr = %q, want mode clarification", stderr.String())
+		}
+	})
+}
+
 func directCLIFixture(t *testing.T) (root, configPath, mediaPath, nfoPath string) {
 	t.Helper()
 	root = t.TempDir()

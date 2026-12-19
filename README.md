@@ -60,7 +60,10 @@ explicit operation flags override that selection. Mode and operation flags are
 booleans; the final path is positional and independent of any flag. With
 `--batch`, the optional positional path is the scan root and `--file` selects the
 file operation. Without `--batch`, `--file` selects direct mode and the required
-positional path is the NFO, media file, or basename.
+positional path is the NFO, media file, or basename. When no mode flag is given,
+an existing directory infers batch mode and an existing file or `<path>.nfo`
+basename infers direct mode; missing/ambiguous paths require `--batch` or
+`--file`.
 
 Any explicit direct or batch path is accepted — configured roots are only
 default scan targets for bare `--batch`, not a gate. Kind is read from the

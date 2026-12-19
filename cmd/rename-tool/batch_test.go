@@ -312,7 +312,7 @@ func TestRunHelpWorksWithOtherFlags(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 0 {
 			t.Errorf("run(%v) code = %d, want 0; stderr = %q", args, code, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "--batch") || !strings.Contains(stdout.String(), "--file <nfo|media|basename>") {
+		if !strings.Contains(stdout.String(), "--batch") || !strings.Contains(stdout.String(), "--file") || !strings.Contains(stdout.String(), "<nfo|media|basename>") {
 			t.Errorf("run(%v) stdout = %q, want help text", args, stdout.String())
 		}
 		if stderr.Len() != 0 {

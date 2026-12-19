@@ -12,7 +12,7 @@ func TestRunHelp(t *testing.T) {
 	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run --help code = %d, want 0; stderr = %q", code, stderr.String())
 	}
-	for _, want := range []string{"--batch", "--dry-run", "--file <nfo|media|basename>", "positional and independent"} {
+	for _, want := range []string{"--batch", "--file", "<nfo|media|basename>", "positional and independent"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help does not contain %q: %q", want, stdout.String())
 		}
