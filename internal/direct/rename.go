@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rename-tool/internal/cleanup"
-	"rename-tool/internal/fsstate"
+	"nforename/internal/cleanup"
+	"nforename/internal/fsstate"
 )
 
 type fileRename struct {
@@ -265,7 +265,7 @@ func findRenameCycle(next []int) int {
 
 func unusedTemporaryName(source string, used map[string]struct{}, counter *int) (string, error) {
 	for {
-		name := filepath.Join(filepath.Dir(source), fmt.Sprintf(".rename-tool-tmp-%d", *counter))
+		name := filepath.Join(filepath.Dir(source), fmt.Sprintf(".nforename-tmp-%d", *counter))
 		*counter++
 		key := strings.ToLower(name)
 		if _, exists := used[key]; exists {

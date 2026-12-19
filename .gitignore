@@ -1,6 +1,6 @@
 # Build artifacts
 /bin/
-/rename-tool
+/nforename
 *.exe
 *.dll
 *.so

@@ -1,5 +1,5 @@
-// Command rename-tool is the console entry point for NFO-driven media
-// renaming. It is a thin adapter over the root renametool library facade.
+// Command nforename is the console entry point for NFO-driven media
+// renaming. It is a thin adapter over the root nforename library facade.
 package main
 
 import (
@@ -11,14 +11,14 @@ import (
 	"os"
 	"strings"
 
-	"rename-tool"
-	"rename-tool/renamer"
+	"nforename"
+	"nforename/renamer"
 )
 
-const helpText = `rename-tool — deterministic Kodi-compatible NFO media renamer
+const helpText = `nforename — deterministic Kodi-compatible NFO media renamer
 
 Usage:
-  rename-tool [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+  nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
 
 One positional file-or-directory path is required.
   directory path   batch-scan that directory (or use --batch with a path)
@@ -39,9 +39,9 @@ const (
 )
 
 func run(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("rename-tool", flag.ContinueOnError)
+	flags := flag.NewFlagSet("nforename", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	configPath := flags.String("config", renametool.DefaultConfigPath, "configuration path")
+	configPath := flags.String("config", nforename.DefaultConfigPath, "configuration path")
 	dryRun := flags.Bool("dry-run", false, "plan without writing")
 	batchMode := flags.Bool("batch", false, "force batch mode")
 	folder := flags.Bool("folder", false, "folder operation")
@@ -61,11 +61,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			operationFlagSet = true
 		}
 	})
-	planner, err := renametool.NewPlanner(*configPath, nil)
+	planner, err := nforename.NewPlanner(*configPath, nil)
 	if err != nil {
 		return usageError(stderr, err)
 	}
-	selection := renametool.Selection{Folder: *folder, Season: *season, File: *file}
+	selection := nforename.Selection{Folder: *folder, Season: *season, File: *file}
 	if !operationFlagSet {
 		selection = planner.BatchDefaults()
 	}
@@ -128,7 +128,7 @@ func parseArgs(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) (in
 	return 0, true
 }
 
-func executePlan(plan *renametool.Plan, dryRun bool, stdout, stderr io.Writer) int {
+func executePlan(plan *nforename.Plan, dryRun bool, stdout, stderr io.Writer) int {
 	if dryRun {
 		if err := writeOperations(stdout, plan.Operations(), true); err != nil {
 			return 1
@@ -192,13 +192,13 @@ func writeOperations(writer io.Writer, operations []renamer.Operation, dryRun bo
 }
 
 func usageError(stderr io.Writer, err error) int {
-	if _, writeErr := fmt.Fprintf(stderr, "rename-tool: %v\n", err); writeErr != nil {
+	if _, writeErr := fmt.Fprintf(stderr, "nforename: %v\n", err); writeErr != nil {
 		return 1
 	}
 	return 2
 }
 
 func itemError(stderr io.Writer, err error) int {
-	_, _ = fmt.Fprintf(stderr, "rename-tool: %v\n", err)
+	_, _ = fmt.Fprintf(stderr, "nforename: %v\n", err)
 	return 1
 }

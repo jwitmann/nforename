@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/nfo"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/internal/nfo"
+	"nforename/renamer"
 )
 
 // RefreshResult describes probing and the resulting pending in-memory NFO

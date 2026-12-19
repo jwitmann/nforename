@@ -12,14 +12,14 @@ import (
 	"strings"
 	"sync"
 
-	"rename-tool/internal/cleanup"
-	"rename-tool/internal/config"
-	"rename-tool/internal/direct"
-	"rename-tool/internal/fsstate"
-	"rename-tool/internal/nfo"
-	"rename-tool/internal/probe"
-	"rename-tool/internal/render"
-	"rename-tool/renamer"
+	"nforename/internal/cleanup"
+	"nforename/internal/config"
+	"nforename/internal/direct"
+	"nforename/internal/fsstate"
+	"nforename/internal/nfo"
+	"nforename/internal/probe"
+	"nforename/internal/render"
+	"nforename/renamer"
 )
 
 // Selection chooses independent batch operation levels.

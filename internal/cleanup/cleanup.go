@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"rename-tool/internal/config"
+	"nforename/internal/config"
 )
 
 type compiledReplacement struct {

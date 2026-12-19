@@ -1,9 +1,9 @@
-# rename-tool Makefile — canonical build, test, and lint wrappers.
+# nforename Makefile — canonical build, test, and lint wrappers.
 
 .PHONY: help build run quick test test-fast clean lint lint-md fmt vet check
 
-BINARY=bin/rename-tool
-MAIN_PKG=./cmd/rename-tool
+BINARY=bin/nforename
+MAIN_PKG=./cmd/nforename
 LDFLAGS=-s -w
 BUILD_FLAGS=-trimpath
 

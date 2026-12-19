@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rename-tool/internal/cleanup"
-	"rename-tool/internal/config"
-	"rename-tool/internal/fsstate"
-	"rename-tool/internal/nfo"
-	"rename-tool/internal/probe"
-	"rename-tool/internal/render"
-	"rename-tool/renamer"
+	"nforename/internal/cleanup"
+	"nforename/internal/config"
+	"nforename/internal/fsstate"
+	"nforename/internal/nfo"
+	"nforename/internal/probe"
+	"nforename/internal/render"
+	"nforename/renamer"
 )
 
 // Planner constructs complete direct-file plans without writing any files.

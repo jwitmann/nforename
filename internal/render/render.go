@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"rename-tool/internal/nfo"
+	"nforename/internal/nfo"
 )
 
 // Values supplies the NFO documents available to a template. Documents is keyed

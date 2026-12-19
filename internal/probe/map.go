@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"rename-tool/internal/nfo"
-	"rename-tool/renamer"
+	"nforename/internal/nfo"
+	"nforename/renamer"
 )
 
 type streamDetails struct {

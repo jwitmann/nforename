@@ -3,8 +3,8 @@ package probe
 import (
 	"testing"
 
-	"rename-tool/internal/nfo"
-	"rename-tool/renamer"
+	"nforename/internal/nfo"
+	"nforename/renamer"
 )
 
 func TestStreamDetailsXMLMapsKodiFieldsAndStreamOrder(t *testing.T) {

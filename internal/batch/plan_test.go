@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/probe"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/internal/probe"
+	"nforename/renamer"
 )
 
 func TestShowBatchAppliesFilesSeasonThenTitleFolder(t *testing.T) {

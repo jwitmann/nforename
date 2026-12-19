@@ -1,4 +1,4 @@
-# AGENTS.md — rename-tool
+# AGENTS.md — nforename
 
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
@@ -23,7 +23,7 @@ checks pass.
 | Media probe | External configurable `ffprobe` argv | Broad container/codec support; JSON parsed by Go |
 | Config | Strict JSON | Roots/templates/extensions/cleanup/probe are user-owned |
 | CLI output | Actions, skips, diagnostics, summaries | Scriptable console workflow; no NFO content dumps |
-| Binary | `bin/rename-tool` | Never build into repository root |
+| Binary | `bin/nforename` | Never build into repository root |
 
 TMM is a functional reference only. Do not add a TMM/Java/license/runtime
 dependency. Do not add online matching, filename-based identity inference, or a
@@ -85,7 +85,7 @@ Go tools live in `~/go/bin`; use `export PATH="$HOME/go/bin:$PATH"` when needed.
 Makefile wrappers are canonical and mirrored in `.dev-framework.yml`:
 
 ```bash
-make build      # compile bin/rename-tool
+make build      # compile bin/nforename
 make test-fast  # unit tests, no race detector
 make test       # unit tests with -race
 make vet        # go vet
@@ -114,10 +114,10 @@ Commit locally after completed work. Never push without an explicit request.
 ## Project layout
 
 ```text
-rename-tool/
-├── library.go                # Public renametool facade: Planner/PlanDirect/PlanBatch/Apply
+nforename/
+├── library.go                # Public nforename facade: Planner/PlanDirect/PlanBatch/Apply
 ├── library_test.go           # Direct/batch library end-to-end tests
-├── cmd/rename-tool/          # Thin direct/batch CLI and tests
+├── cmd/nforename/          # Thin direct/batch CLI and tests
 ├── renamer/                  # Public prober, plan/apply, diagnostic contracts
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests
 ├── internal/batch/           # Root discovery, unit isolation, folder planning
@@ -131,7 +131,7 @@ rename-tool/
 │   └── config.json.example   # Committed example; real config is gitignored
 ├── docs/DESIGN.md            # Canonical behavior and phased implementation
 ├── Makefile                  # Canonical verification/build wrappers
-├── go.mod                    # module rename-tool, Go 1.25, stdlib only
+├── go.mod                    # module nforename, Go 1.25, stdlib only
 └── bin/                      # Build outputs only (gitignored)
 ```
 

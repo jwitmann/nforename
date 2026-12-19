@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/internal/nfo"
+	"nforename/internal/nfo"
 )
 
 func TestRenderGenericPathsIndexesAndAttributes(t *testing.T) {

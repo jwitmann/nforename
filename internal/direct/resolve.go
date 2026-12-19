@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/fsstate"
-	"rename-tool/internal/nfo"
+	"nforename/internal/config"
+	"nforename/internal/fsstate"
+	"nforename/internal/nfo"
 )
 
 type resolvedInput struct {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"rename-tool/renamer"
+	"nforename/renamer"
 )
 
 func TestLimiterEnforcesWorkerLimit(t *testing.T) {

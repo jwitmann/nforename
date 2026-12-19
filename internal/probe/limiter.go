@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"rename-tool/renamer"
+	"nforename/renamer"
 )
 
 // Limiter bounds concurrent calls to a Prober. Context cancellation also

@@ -1,4 +1,4 @@
-package renametool
+package nforename
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/renamer"
+	"nforename/renamer"
 )
 
 func TestPlannerDirectPlanThenApply(t *testing.T) {

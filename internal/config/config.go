@@ -1,4 +1,4 @@
-// Package config loads and validates rename-tool's JSON configuration.
+// Package config loads and validates nforename's JSON configuration.
 // A missing file produces neutral, no-library defaults and writes nothing.
 package config
 

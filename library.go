@@ -1,7 +1,7 @@
-// Package renametool is the public library facade over rename-tool's
+// Package nforename is the public library facade over nforename's
 // internal direct and batch planners. Planning never writes; call Apply on
 // the returned Plan to execute it (the CLI's --dry-run is Plan without Apply).
-package renametool
+package nforename
 
 import (
 	"context"
@@ -10,11 +10,11 @@ import (
 	"reflect"
 	"sync/atomic"
 
-	"rename-tool/internal/batch"
-	"rename-tool/internal/config"
-	"rename-tool/internal/direct"
-	"rename-tool/internal/probe"
-	"rename-tool/renamer"
+	"nforename/internal/batch"
+	"nforename/internal/config"
+	"nforename/internal/direct"
+	"nforename/internal/probe"
+	"nforename/renamer"
 )
 
 // Planner plans direct and batch renames from one loaded configuration.

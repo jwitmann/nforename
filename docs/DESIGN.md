@@ -1,8 +1,8 @@
-# rename-tool — canonical design
+# nforename — canonical design
 
 ## 1. Product contract and current status
 
-`rename-tool` is a standalone Go console application and importable library for
+`nforename` is a standalone Go console application and importable library for
 renaming media files, title folders, and existing season folders from existing
 Kodi-compatible NFO metadata. It replaces the tinyMediaManager renaming
 capability without requiring tinyMediaManager, a license, Java, a Kodi
@@ -31,13 +31,13 @@ The non-negotiable rules are:
 direct and batch movie/TV workflows, movie/TV folder operations, and
 file-focused music-video renaming with exact sidecars and companions.
 Category-owned extensions, probing, collision isolation, and dry-run are shared.
-The root `renametool` package exposes that surface to library callers as
+The root `nforename` package exposes that surface to library callers as
 `Planner.PlanDirect`/`PlanBatch` returning an applyable `Plan`.
 Standalone audio is out of scope; audio streams inside video media remain
 supported. Full revised-scope acceptance still requires final verification and
 read-only smoke evidence.
 
-**Path and kind model (implemented 2026-12-19):** rename-tool is a renamer, not
+**Path and kind model (implemented 2026-12-19):** nforename is a renamer, not
 a library manager. Kind comes from the mandatory NFO (`movie`/`tv`/`mv`); `tv`
 covers all episodics (TV and anime alike). Any explicit direct or batch path is
 accepted — configured roots are **not** a gate. The CLI requires one positional
@@ -74,7 +74,7 @@ Kodi-compatible, not a replacement private database.
 
 ## 3. Architecture
 
-The CLI is a thin argument/config/output adapter, and the root `renametool`
+The CLI is a thin argument/config/output adapter, and the root `nforename`
 package is the library composition facade. Both sit over the leaf public
 contracts in `renamer` (plan, selection, diagnostic, prober, and apply-result
 types) and the internal planners. Implementation helpers remain separated by
@@ -83,7 +83,7 @@ concern:
 | Area | Responsibility |
 |---|---|
 | `renamer` | Leaf public plan/selection/diagnostic/prober contracts |
-| root `renametool` facade | Library `Planner` composition over internal planners |
+| root `nforename` facade | Library `Planner` composition over internal planners |
 | `internal/config` | Strict JSON loading and structural validation |
 | NFO XML helper | Generic XML tree read and surgical streamdetails update |
 | Discovery helper | Config-root, title, season, media, and NFO association |
@@ -453,7 +453,7 @@ cause a visible error; the tool does not silently invent another title.
 ## 9. CLI contract
 
 ```text
-rename-tool [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
 ```
 
 Exactly one positional file-or-directory path is required. All flags are
@@ -475,19 +475,19 @@ Examples:
 
 ```bash
 # Batch-scan one directory; rename folder + season + file levels.
-rename-tool --folder --season --file /mnt/e/tvrip
+nforename --folder --season --file /mnt/e/tvrip
 
 # Batch folder + file only; season disabled even if its template is nonblank.
-rename-tool --batch --folder --file /mnt/e/movies
+nforename --batch --folder --file /mnt/e/movies
 
 # Single media target: rename only the containing title/show folder.
-rename-tool --folder /mnt/e/movies/Example/Example.mkv
+nforename --folder /mnt/e/movies/Example/Example.mkv
 
 # Single media target: rename only the media file/NFO/companions.
-rename-tool --file /mnt/e/movies/Example/Example.mkv
+nforename --file /mnt/e/movies/Example/Example.mkv
 
 # Preview direct target without writes.
-rename-tool --dry-run --file /mnt/e/movies/Example/Example
+nforename --dry-run --file /mnt/e/movies/Example/Example
 ```
 
 Batch roots are scanned directly, with containment bounded by that root.

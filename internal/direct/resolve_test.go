@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/internal/config"
+	"nforename/internal/config"
 )
 
 func TestResolveInputAcceptsNFOMediaAndBasename(t *testing.T) {

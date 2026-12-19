@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/internal/config"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/renamer"
 )
 
 func TestRunDirectDryRunPrintsPlanWithoutWrites(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"time"
 
-	"rename-tool/renamer"
+	"nforename/renamer"
 )
 
 const maxProbeOutputBytes = 4 << 20

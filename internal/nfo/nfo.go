@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rename-tool/internal/fsstate"
+	"nforename/internal/fsstate"
 )
 
 // Element is the generic element view used by field resolution. Text contains
@@ -322,7 +322,7 @@ func (d *Document) SaveAtomic(path string) (returnErr error) {
 	}
 	mode := d.source.info.Mode().Perm()
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".rename-tool-*.tmp")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".nforename-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary NFO beside %s: %w", path, err)
 	}

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/nfo"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/internal/nfo"
+	"nforename/renamer"
 )
 
 type proberFunc func(context.Context, string) (renamer.ProbeResult, error)

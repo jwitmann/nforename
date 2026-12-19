@@ -1,6 +1,6 @@
 // Package renamer is the leaf contract layer for NFO-driven rename planning
 // and execution: prober, plan/apply, selection, and diagnostic types. The
-// root module package (renametool) composes the internal planners over these
+// root module package (nforename) composes the internal planners over these
 // contracts for library callers, and the console command is a thin adapter
 // over the same planners.
 //

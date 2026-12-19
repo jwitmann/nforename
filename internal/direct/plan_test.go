@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/nfo"
-	"rename-tool/internal/probe"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/internal/nfo"
+	"nforename/internal/probe"
+	"nforename/renamer"
 )
 
 type directProberFunc func(context.Context, string) (renamer.ProbeResult, error)

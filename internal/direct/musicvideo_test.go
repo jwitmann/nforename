@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"rename-tool/internal/config"
-	"rename-tool/internal/probe"
-	"rename-tool/renamer"
+	"nforename/internal/config"
+	"nforename/internal/probe"
+	"nforename/renamer"
 )
 
 func TestMusicVideoDirectPlanApplyRenamesMediaSidecarAndCompanion(t *testing.T) {

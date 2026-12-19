@@ -1,6 +1,6 @@
-# rename-tool
+# nforename
 
-`rename-tool` is a standalone Go CLI and importable Go library that renames
+`nforename` is a standalone Go CLI and importable Go library that renames
 media files, title folders, and existing season folders from **existing Kodi-
 compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
@@ -40,21 +40,21 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 
 ```bash
 # Batch-scan one directory; rename folder + season + file levels.
-rename-tool --folder --season --file /mnt/e/tvrip
+nforename --folder --season --file /mnt/e/tvrip
 
 # Explicit --batch forces batch mode; folder + file only.
-rename-tool --batch --folder --file /mnt/e/movies
+nforename --batch --folder --file /mnt/e/movies
 
 # Single media target: rename only the containing title/show folder.
-rename-tool --folder /path/to/Example/Example.mkv
+nforename --folder /path/to/Example/Example.mkv
 
 # Single media target: rename only the media file/NFO/companions.
-rename-tool --file /path/to/Example/Example.mkv
+nforename --file /path/to/Example/Example.mkv
 
 # Direct NFO, media, or extensionless basename; preview without writes.
-rename-tool --dry-run --file /path/to/Example.nfo
-rename-tool --dry-run --file /path/to/Example.mkv
-rename-tool --dry-run --file /path/to/Example
+nforename --dry-run --file /path/to/Example.nfo
+nforename --dry-run --file /path/to/Example.mkv
+nforename --dry-run --file /path/to/Example
 ```
 
 Exactly one positional file-or-directory path is required. A directory selects
@@ -75,11 +75,11 @@ and configuration errors exit 2.
 
 ## Library usage
 
-The root `renametool` package wraps the internal planners. Planning writes
+The root `nforename` package wraps the internal planners. Planning writes
 nothing; call `Apply` to execute (skip it for a dry run):
 
 ```go
-planner, err := renametool.NewPlanner("config/config.json", nil)
+planner, err := nforename.NewPlanner("config/config.json", nil)
 plan, err := planner.PlanDirect(ctx, "/path/to/movie.mkv")
 result, err := plan.Apply()
 ```
@@ -135,7 +135,7 @@ tests, which use fake probe output.
 
 ```bash
 make help       # list targets
-make build      # build bin/rename-tool
+make build      # build bin/nforename
 make test       # all tests with -race
 make test-fast  # faster unit-test iteration
 make check      # vet + tests + golangci-lint/gocyclo/dupl
