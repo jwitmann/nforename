@@ -158,6 +158,10 @@ Topics covered in the user manual:
   findings and resolution status
 - [AGENTS.md](AGENTS.md) — contributor/agent operating rules
 
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 ## Development
 
 ```bash

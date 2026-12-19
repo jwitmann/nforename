@@ -1,6 +1,5 @@
-# Build artifacts
+# Build outputs
 /bin/
-/nforename
 *.exe
 *.dll
 *.so
@@ -8,15 +7,18 @@
 *.test
 *.out
 
-# Go / Node tooling
+# Go and local tooling
 /vendor/
+/go.work
+/go.work.sum
 /node_modules/
 
-# Runtime config — only the example is committed
+# Runtime and local configuration (committed examples stay tracked)
 /config/config.json
-/.env*
+.env
+.env.*
 
-# IDE / OS / logs
+# Local editor / OS / temp files
 /.idea/
 /.vscode/
 **/*.swp
@@ -36,3 +38,4 @@
 /.opencode-dev-framework.yml
 /.dsh/
 /.vcc-brain/
+/.vcc-brain-shared/
