@@ -284,6 +284,44 @@ func TestSaveAtomicRejectsSourceChangedAfterRead(t *testing.T) {
 	}
 }
 
+func TestSaveAtomicRejectsSameSizeRestoredMtimeContentChange(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "movie.nfo")
+	original := `<movie><title>AAAA</title></movie>`
+	modified := `<movie><title>BBBB</title></movie>`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.ReplaceStreamDetails([]byte(`<streamdetails/>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(modified), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.SaveAtomic(path); err == nil || !strings.Contains(err.Error(), "source changed") {
+		t.Fatalf("SaveAtomic error = %v, want source-change error", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); got != modified {
+		t.Fatalf("same-size edit changed to %q, want preserved %q", got, modified)
+	}
+}
+
 func TestSaveAtomicSupportsMaxLengthBasename(t *testing.T) {
 	t.Parallel()
 

@@ -49,7 +49,12 @@ func TestMusicVideoBatchAllowsMultipleFilesInOneFolder(t *testing.T) {
 	if _, err := plan.UnitPlan.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"First.mkv", "First.nfo", "Second.mkv", "Second.nfo"} {
+	for _, item := range []struct{ stem, output string }{{"OldA", "First"}, {"OldB", "Second"}} {
+		if got := readBatchFile(t, filepath.Join(library, item.output+".mkv")); got != item.output {
+			t.Errorf("%s.mkv content = %q, want %q", item.output, got, item.output)
+		}
+	}
+	for _, name := range []string{"First.nfo", "Second.nfo"} {
 		if _, err := os.Stat(filepath.Join(library, name)); err != nil {
 			t.Errorf("expected %s: %v", name, err)
 		}

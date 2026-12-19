@@ -525,8 +525,12 @@ Do not populate or edit the same paths during a run. Planning/apply checks detec
 changes observed before a rename, but they are not cross-process locks and do not
 make a simultaneous third-party filesystem mutation transactional. Media and
 other rename-source change detection compares file identity, mode, size, and
-modification time; NFO updates additionally compare source bytes. Media content
-hashing is not performed.
+modification time; NFO updates additionally compare source content via SHA-256
+digest. Media content hashing is not performed.
+
+Planning and probing honor context cancellation. Once Apply begins it runs
+synchronously to completion or first error, reports completed operations, and
+does not abort halfway through a multi-file plan.
 
 Execution order within a title is:
 

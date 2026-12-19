@@ -4,6 +4,7 @@ package nfo
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -61,13 +62,14 @@ func (e *Element) ScalarText() (string, error) {
 }
 
 type sourceState struct {
-	path string
-	data []byte
-	info os.FileInfo
+	path   string
+	digest [sha256.Size]byte
+	info   os.FileInfo
 }
 
-// Document retains the original XML bytes and a generic root-element view.
-// Documents returned by ReadFile also retain source state for safe atomic saves.
+// Document retains the current XML bytes and a generic root-element view.
+// Documents returned by ReadFile also retain source identity, metadata, and a
+// source-content digest for safe atomic saves.
 type Document struct {
 	data   []byte
 	root   *Element
@@ -180,9 +182,9 @@ func ReadFile(path string) (*Document, error) {
 		return nil, fmt.Errorf("parse NFO %s: %w", path, err)
 	}
 	doc.source = &sourceState{
-		path: filepath.Clean(path),
-		data: data,
-		info: after,
+		path:   filepath.Clean(path),
+		digest: sha256.Sum256(data),
+		info:   after,
 	}
 	return doc, nil
 }
@@ -357,7 +359,7 @@ func (d *Document) SaveAtomic(path string) (returnErr error) {
 	if err := os.Rename(temporaryPath, path); err != nil {
 		return fmt.Errorf("atomically replace NFO %s: %w", path, err)
 	}
-	d.source.data = bytes.Clone(d.data)
+	d.source.digest = sha256.Sum256(d.data)
 	d.source.info = newInfo
 	return nil
 }
@@ -384,7 +386,7 @@ func (d *Document) validateSource(path string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("save NFO %s: %w", path, err)
 	}
-	if !fsstate.Same(d.source.info, after) || !fsstate.Same(before, after) || !bytes.Equal(data, d.source.data) {
+	if !fsstate.Same(d.source.info, after) || !fsstate.Same(before, after) || sha256.Sum256(data) != d.source.digest {
 		return nil, fmt.Errorf("save NFO %s: source changed or was replaced after reading", path)
 	}
 	return after, nil

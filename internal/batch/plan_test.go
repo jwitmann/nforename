@@ -47,6 +47,11 @@ func TestShowBatchAppliesFilesSeasonThenTitleFolder(t *testing.T) {
 			if _, err := os.Stat(path); err != nil {
 				t.Errorf("expected %s: %v", path, err)
 			}
+			if extension == ".mkv" {
+				if got := readBatchFile(t, path); got != "episode" {
+					t.Errorf("%s content = %q, want episode", path, got)
+				}
+			}
 		}
 	}
 	if _, err := os.Stat(show); !os.IsNotExist(err) {
@@ -192,8 +197,14 @@ func TestMovieBatchKeepsMovieNFOTitleFixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"New.1080.mkv", "movie.nfo"} {
-		if _, err := os.Stat(filepath.Join(library, "New", name)); err != nil {
+		path := filepath.Join(library, "New", name)
+		if _, err := os.Stat(path); err != nil {
 			t.Errorf("expected New/%s: %v", name, err)
+		}
+		if name == "New.1080.mkv" {
+			if got := readBatchFile(t, path); got != "media" {
+				t.Errorf("renamed media content = %q, want media", got)
+			}
 		}
 	}
 }
