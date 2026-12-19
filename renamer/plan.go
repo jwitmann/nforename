@@ -38,8 +38,9 @@ const (
 	DiagnosticError DiagnosticKind = "error"
 )
 
-// Selection chooses batch operation levels. The zero value means "use the
-// configured batch defaults" at the CLI/facade layer.
+// Selection chooses batch operation levels. The zero value selects no batch
+// operations; configured defaults are applied explicitly by callers (for
+// example the CLI when no operation flags are present).
 type Selection struct {
 	Folder bool
 	Season bool

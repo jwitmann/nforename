@@ -23,9 +23,12 @@ type Planner struct {
 }
 
 // Selection chooses batch operation levels; it is the public contract type
-// from renamer. The zero value means "use the configured batch defaults",
-// matching the CLI with no operation flags.
+// from renamer. The zero value runs no operations; call BatchDefaults for the
+// configured default selection.
 type Selection = renamer.Selection
+
+// DefaultConfigPath is the configuration path used when none is given.
+const DefaultConfigPath = config.DefaultPath
 
 // Plan is a planned direct or combined batch operation set. Operations are
 // final user-visible actions; Apply executes them in planner order.
@@ -79,15 +82,20 @@ func (p *Planner) PlanDirect(ctx context.Context, input string) (*Plan, error) {
 	return wrapPlan(planned), nil
 }
 
+// BatchDefaults returns the operations selected by the loaded configuration
+// when no operation flags are given.
+func (p *Planner) BatchDefaults() Selection {
+	if p == nil || p.config == nil {
+		return Selection{}
+	}
+	return Selection{Folder: p.config.Batch.Folder, Season: p.config.Batch.Season, File: p.config.Batch.File}
+}
+
 // PlanBatch plans configured roots without writing. An empty root scans all
-// configured category roots; a non-empty root must belong to one category. A
-// zero Selection uses the configured batch defaults.
+// configured category roots; a non-empty root must belong to one category.
 func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
 	if p == nil || p.config == nil {
 		return nil, nil, fmt.Errorf("uninitialized planner")
-	}
-	if selection == (Selection{}) {
-		selection = Selection{Folder: p.config.Batch.Folder, Season: p.config.Batch.Season, File: p.config.Batch.File}
 	}
 	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, root, batch.Selection(selection))
 	if err != nil {

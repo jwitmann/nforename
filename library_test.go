@@ -208,7 +208,7 @@ func TestPlannerGuardsAndSingleUseApply(t *testing.T) {
 	}
 }
 
-func TestPlannerZeroSelectionUsesConfigDefaults(t *testing.T) {
+func TestPlannerBatchDefaultsAndExplicitSelection(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -218,12 +218,23 @@ func TestPlannerZeroSelectionUsesConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, diagnostics, err := planner.PlanBatch(context.Background(), "", Selection{})
+	defaults := planner.BatchDefaults()
+	if defaults != (Selection{Folder: true, Season: true, File: true}) {
+		t.Fatalf("BatchDefaults = %+v, want configured all-true defaults", defaults)
+	}
+	noOps, noOpsDiagnostics, err := planner.PlanBatch(context.Background(), "", Selection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(noOpsDiagnostics) != 0 || len(noOps.Operations) != 0 {
+		t.Fatalf("zero selection diagnostics/operations = %+v/%+v, want no operations", noOpsDiagnostics, noOps.Operations)
+	}
+	plan, diagnostics, err := planner.PlanBatch(context.Background(), "", defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(diagnostics) != 0 || len(plan.Operations) == 0 {
-		t.Fatalf("zero selection diagnostics/operations = %+v/%+v, want config defaults to plan work", diagnostics, plan.Operations)
+		t.Fatalf("default selection diagnostics/operations = %+v/%+v, want config defaults to plan work", diagnostics, plan.Operations)
 	}
 	if _, err := plan.Apply(); err != nil {
 		t.Fatal(err)

@@ -1,5 +1,5 @@
 // Command rename-tool is the console entry point for NFO-driven media
-// renaming. Step 4 exposes direct-file and configured batch movie/show workflows.
+// renaming. It is a thin adapter over the root renametool library facade.
 package main
 
 import (
@@ -11,10 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"rename-tool/internal/batch"
-	"rename-tool/internal/config"
-	"rename-tool/internal/direct"
-	"rename-tool/internal/probe"
+	"rename-tool"
 	"rename-tool/renamer"
 )
 
@@ -35,7 +32,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	flags := flag.NewFlagSet("rename-tool", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	configPath := flags.String("config", config.DefaultPath, "configuration path")
+	configPath := flags.String("config", renametool.DefaultConfigPath, "configuration path")
 	dryRun := flags.Bool("dry-run", false, "plan without writing")
 	file := flags.String("file", "", "direct NFO, media, or basename")
 	if code, ok := parseArgs(flags, args, stdout, stderr); !ok {
@@ -44,12 +41,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *file == "" || len(flags.Args()) != 0 {
 		return usageError(stderr, fmt.Errorf("exactly one direct --file path is required"))
 	}
-	cfg, cache, code := loadExecutionConfig(*configPath, stderr)
-	if code != 0 {
-		return code
+	planner, err := renametool.NewPlanner(*configPath, nil)
+	if err != nil {
+		return usageError(stderr, err)
 	}
-	planner := direct.Planner{Config: cfg, Cache: cache}
-	plan, err := planner.Plan(context.Background(), *file)
+	plan, err := planner.PlanDirect(context.Background(), *file)
 	if err != nil {
 		return itemError(stderr, err)
 	}
@@ -68,7 +64,7 @@ func batchRequested(args []string) bool {
 func runBatch(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("rename-tool --batch", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	configPath := flags.String("config", config.DefaultPath, "configuration path")
+	configPath := flags.String("config", renametool.DefaultConfigPath, "configuration path")
 	dryRun := flags.Bool("dry-run", false, "plan without writing")
 	enabled := flags.Bool("batch", false, "batch mode")
 	folder := flags.Bool("folder", false, "folder operation")
@@ -80,11 +76,11 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 	if !*enabled || len(flags.Args()) > 1 {
 		return usageError(stderr, fmt.Errorf("batch accepts at most one positional root"))
 	}
-	cfg, cache, code := loadExecutionConfig(*configPath, stderr)
-	if code != 0 {
-		return code
+	planner, err := renametool.NewPlanner(*configPath, nil)
+	if err != nil {
+		return usageError(stderr, err)
 	}
-	selection := batch.Selection{Folder: *folder, Season: *season, File: *file}
+	selection := renametool.Selection{Folder: *folder, Season: *season, File: *file}
 	operationFlagSet := false
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "folder" || f.Name == "season" || f.Name == "file" {
@@ -92,21 +88,21 @@ func runBatch(args []string, stdout, stderr io.Writer) int {
 		}
 	})
 	if !operationFlagSet {
-		selection = batch.Selection{Folder: cfg.Batch.Folder, Season: cfg.Batch.Season, File: cfg.Batch.File}
+		selection = planner.BatchDefaults()
 	}
 	root := ""
 	if len(flags.Args()) == 1 {
 		root = flags.Args()[0]
 	}
-	plan, err := (&batch.Planner{Config: cfg, Cache: cache}).Plan(context.Background(), root, selection)
+	plan, diagnostics, err := planner.PlanBatch(context.Background(), root, selection)
 	if err != nil {
 		return itemError(stderr, err)
 	}
-	hasErrors, err := writeDiagnostics(stderr, plan.Diagnostics)
+	hasErrors, err := writeDiagnostics(stderr, diagnostics)
 	if err != nil {
 		return 1
 	}
-	code = executePlan(plan.UnitPlan, *dryRun, stdout, stderr)
+	code := executePlan(plan, *dryRun, stdout, stderr)
 	if hasErrors && code == 0 {
 		return 1
 	}
@@ -128,21 +124,9 @@ func parseArgs(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) (in
 	return 0, true
 }
 
-func loadExecutionConfig(path string, stderr io.Writer) (*config.Config, *probe.Cache, int) {
-	cfg, err := config.Load(path)
-	if err != nil {
-		return nil, nil, usageError(stderr, err)
-	}
-	cache, err := probe.NewConfiguredCache(cfg, nil)
-	if err != nil {
-		return nil, nil, usageError(stderr, err)
-	}
-	return cfg, cache, 0
-}
-
-func executePlan(plan *direct.Plan, dryRun bool, stdout, stderr io.Writer) int {
+func executePlan(plan *renametool.Plan, dryRun bool, stdout, stderr io.Writer) int {
 	if dryRun {
-		if err := writeOperations(stdout, plan.Core.Operations, true); err != nil {
+		if err := writeOperations(stdout, plan.Operations, true); err != nil {
 			return 1
 		}
 		return 0

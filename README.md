@@ -80,6 +80,10 @@ Pass a custom `renamer.Prober` instead of `nil` to supply probing yourself;
 otherwise the configured ffprobe command is used (unless probe refresh is
 `never`, in which case no prober is built).
 
+For batch use `planner.PlanBatch(ctx, root, selection)`; `planner.BatchDefaults()`
+returns the configured default selection, and a zero `Selection` runs no
+operations.
+
 ## Configuration
 
 Copy the committed example, then edit the real gitignored file:
