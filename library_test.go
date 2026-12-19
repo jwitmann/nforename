@@ -236,6 +236,14 @@ func TestPlannerGuardsAndSingleUseApply(t *testing.T) {
 	}
 }
 
+func TestPlannerRejectsMissingConfig(t *testing.T) {
+	t.Parallel()
+
+	if _, err := NewPlanner(filepath.Join(t.TempDir(), "missing.json"), nil); err == nil {
+		t.Fatal("NewPlanner accepted a missing config file")
+	}
+}
+
 func TestPlannerRejectsNilContext(t *testing.T) {
 	t.Parallel()
 

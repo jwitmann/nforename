@@ -706,6 +706,97 @@ func TestBatchMissingShowNFOIsSkip(t *testing.T) {
 	}
 }
 
+func TestBatchMalformedNFODoesNotBlockValidSibling(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	bad := filepath.Join(library, "Bad")
+	good := filepath.Join(library, "Good")
+	for _, directory := range []string{bad, good} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeBatchFile(t, bad, "movie.nfo", `<movie><title>Broken`)
+	writeBatchFile(t, bad, "movie.mkv", "bad media")
+	writeBatchFile(t, good, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, good, "Old.mkv", "good media")
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError {
+		t.Fatalf("diagnostics = %+v, want one malformed-NFO error", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(good, "New.mkv")); err != nil {
+		t.Errorf("valid sibling did not apply: %v", err)
+	}
+	if got := readBatchFile(t, filepath.Join(bad, "movie.mkv")); got != "bad media" {
+		t.Error("malformed-NFO media changed")
+	}
+}
+
+func TestBatchMalformedTVShowNFODoesNotCreatePlan(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "tvshow.nfo", `<tvshow><title>Broken`)
+	writeBatchFile(t, library, "Old.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, library, "Old.mkv", "episode")
+	cfg := batchConfig(library, config.KindTV, "", "", `${folder}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError || len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want malformed show error and no plans", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+}
+
+func TestBatchWalkErrorIsIsolatedDiagnostic(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+
+	library := t.TempDir()
+	good := filepath.Join(library, "Good")
+	if err := os.Mkdir(good, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, good, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, good, "Old.mkv", "media")
+	blocked := filepath.Join(library, "Blocked")
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blocked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError || plan.Diagnostics[0].Path != blocked {
+		t.Fatalf("diagnostics = %+v, want one walk error for %s", plan.Diagnostics, blocked)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(good, "New.mkv")); err != nil {
+		t.Errorf("valid sibling did not apply after walk error: %v", err)
+	}
+}
+
 func TestBatchCrossUnitFolderCollisionExcludesOnlyInvolvedUnits(t *testing.T) {
 	t.Parallel()
 

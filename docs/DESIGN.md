@@ -104,8 +104,11 @@ Default path: `config/config.json`. Override with `--config <path>`.
 `config/config.json` is gitignored; `config/config.json.example` is the
 committed, working example.
 
-A missing file yields neutral defaults: no roots, media extensions, categories,
-or active templates. It is not created automatically. Unknown or case-variant
+A missing file yields neutral defaults from the low-level `config.Load` API:
+no roots, media extensions, categories, or active templates. It is not created
+automatically. The library facade `NewPlanner` and CLI require the selected
+configuration file to exist and report an error instead of running an empty
+batch. Unknown or case-variant
 JSON keys, duplicate JSON keys, null values, non-object top-level values,
 malformed JSON, trailing JSON documents, invalid RE2 patterns, duplicate
 extensions/category names/category kinds/roots, relative roots, and invalid probe settings
@@ -511,7 +514,10 @@ It detects:
 A run assumes that other processes are not modifying the involved library paths.
 Do not populate or edit the same paths during a run. Planning/apply checks detect
 changes observed before a rename, but they are not cross-process locks and do not
-make a simultaneous third-party filesystem mutation transactional.
+make a simultaneous third-party filesystem mutation transactional. Media and
+other rename-source change detection compares file identity, mode, size, and
+modification time; NFO updates additionally compare source bytes. Media content
+hashing is not performed.
 
 Execution order within a title is:
 
@@ -567,7 +573,7 @@ collision, dry-run, and failure-path tests are mandatory.
 - Missing/ambiguous NFO isolation, overlapping roots, cross-unit collisions,
   changed-since-read protection, and dry-run equivalence.
 
-### Step 5 — music video and release hardening (this change)
+### Step 5 — music video and release hardening (committed)
 
 - Music-video NFO fixtures with no Kodi/old-PHP database dependency.
 - Full `make test` race pass, `make check`, Markdown lint, peer review, and

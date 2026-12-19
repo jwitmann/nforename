@@ -35,7 +35,7 @@ Kodi database fallback.
 
 - **No NFO, no rename.** Never guess title, year, season, episode, or media
   information. Missing NFO is a batch skip/direct error.
-- **Normal execution writes immediately once implemented.** `--dry-run` writes
+- **Normal execution writes immediately.** `--dry-run` writes
   neither NFO nor names, although it may execute the read-only prober. Do not
   invert this decision or require `--apply`.
 - **No persistent second truth.** No SQLite, Kodi DB, hidden cache, undo DB,

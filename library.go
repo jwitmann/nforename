@@ -6,6 +6,7 @@ package renametool
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"sync/atomic"
 
@@ -60,11 +61,19 @@ func (p *Plan) Apply() (renamer.ApplyResult, error) {
 }
 
 // NewPlanner loads configuration from configPath (empty means the default
-// path). A nil prober builds the configured ffprobe command unless probe
-// refresh is never, in which case no prober is built; a non-nil prober is
-// wrapped in the configured worker limiter. A typed-nil prober is rejected.
+// path) and requires that file to exist. A nil prober builds the configured
+// ffprobe command unless probe refresh is never, in which case no prober is
+// built; a non-nil prober is wrapped in the configured worker limiter. A
+// typed-nil prober is rejected.
 func NewPlanner(configPath string, prober renamer.Prober) (*Planner, error) {
-	cfg, err := config.Load(configPath)
+	resolved := configPath
+	if resolved == "" {
+		resolved = config.DefaultPath
+	}
+	if _, err := os.Stat(resolved); err != nil {
+		return nil, fmt.Errorf("load config %s: %w", resolved, err)
+	}
+	cfg, err := config.Load(resolved)
 	if err != nil {
 		return nil, err
 	}

@@ -61,7 +61,7 @@ func Render(templateText, folderTemplate string, values Values) (string, error) 
 // RenderFolder evaluates a title-folder template. The folder alias is rejected
 // at this level to prevent recursion. A blank template resolves to the existing
 // basename for use as the computed alias; operation selection remains a planner
-// responsibility in a later phase.
+// responsibility.
 func RenderFolder(templateText string, values Values) (string, error) {
 	if templateText == "" {
 		if strings.TrimSpace(values.ExistingFolder) == "" {

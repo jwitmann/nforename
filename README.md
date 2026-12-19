@@ -99,6 +99,9 @@ Copy the committed example, then edit the real gitignored file:
 cp config/config.json.example config/config.json
 ```
 
+The selected configuration file must exist; a missing file is a usage/load
+error rather than a silent empty batch.
+
 The example declares movies, TV (including anime), and music videos with their
 actual example roots and templates. Each category owns its `media_extensions` allowlist; there
 is no shared top-level extension list. Music-video categories support exact

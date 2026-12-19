@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestDirectoryAndRegularFileRejectWrongKinds(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	file := filepath.Join(directory, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Directory(file); err == nil {
+		t.Error("Directory accepted a regular file")
+	}
+	if _, err := RegularFile(directory); err == nil {
+		t.Error("RegularFile accepted a directory")
+	}
+	link := filepath.Join(directory, "link")
+	if err := os.Symlink(directory, link); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if _, err := Directory(link); err == nil {
+		t.Error("Directory accepted a symlink")
+	}
+	if _, err := RegularFile(link); err == nil {
+		t.Error("RegularFile accepted a symlink")
+	}
+}
+
 func TestCacheReusesPlanningStats(t *testing.T) {
 	t.Parallel()
 

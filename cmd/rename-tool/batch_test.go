@@ -14,9 +14,31 @@ import (
 func TestRunBatchNoActionWithEmptyConfig(t *testing.T) {
 	t.Parallel()
 
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(configPath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--batch"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "no actions") {
+	if code := run([]string{"--batch", "--config", configPath}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "no actions") {
 		t.Fatalf("batch code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunRejectsMissingConfig(t *testing.T) {
+	t.Parallel()
+
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	for _, args := range [][]string{
+		{"--config", missing, "--file", "input"},
+		{"--batch", "--config", missing},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 2 {
+			t.Errorf("run(%v) code = %d, want 2; stderr = %q", args, code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "config") {
+			t.Errorf("run(%v) stderr = %q, want config diagnostic", args, stderr.String())
+		}
 	}
 }
 
@@ -131,7 +153,7 @@ func TestRunBatchDryRunMatchesCompleteApplyPlanWithoutMutations(t *testing.T) {
 	dryOperations := normalizedOperations(dryOut.String(), dryRoot)
 	applyOperations := normalizedOperations(applyOut.String(), applyRoot)
 	if len(dryOperations) != 6 || strings.Join(dryOperations, "\n") != strings.Join(applyOperations, "\n") {
-		t.Errorf("dry/apply operations differ\ndry: %q\napply: %q", dryOperations, applyOperations)
+		t.Fatalf("dry/apply operations differ\ndry: %q\napply: %q", dryOperations, applyOperations)
 	}
 	if !strings.Contains(dryOperations[0], "NFO") || !strings.Contains(dryOperations[4], "Season 1") || !strings.Contains(dryOperations[5], "OldShow") {
 		t.Errorf("dry-run omitted update/season/title operations: %q", dryOperations)
