@@ -181,7 +181,7 @@ func ReadFile(path string) (*Document, error) {
 	}
 	doc.source = &sourceState{
 		path: filepath.Clean(path),
-		data: bytes.Clone(data),
+		data: data,
 		info: after,
 	}
 	return doc, nil
@@ -312,10 +312,13 @@ func (d *Document) SaveAtomic(path string) (returnErr error) {
 	if d == nil || d.root == nil {
 		return fmt.Errorf("save NFO: missing XML document")
 	}
-	info, err := d.validateSource(path)
-	if err != nil {
-		return err
+	if d.source == nil {
+		return fmt.Errorf("save NFO %s: source state is unavailable; use ReadFile", path)
 	}
+	if filepath.Clean(path) != d.source.path {
+		return fmt.Errorf("save NFO %s: destination differs from the read source", path)
+	}
+	mode := d.source.info.Mode().Perm()
 
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".rename-tool-*.tmp")
 	if err != nil {
@@ -331,7 +334,7 @@ func (d *Document) SaveAtomic(path string) (returnErr error) {
 		_ = os.Remove(temporaryPath)
 	}()
 
-	if err := temporary.Chmod(info.Mode().Perm()); err != nil {
+	if err := temporary.Chmod(mode); err != nil {
 		return fmt.Errorf("preserve NFO permissions for %s: %w", path, err)
 	}
 	if _, err := temporary.Write(d.data); err != nil {

@@ -275,6 +275,13 @@ func TestSaveAtomicRejectsSourceChangedAfterRead(t *testing.T) {
 	if got := string(data); got != interleaved {
 		t.Fatalf("interleaved source changed to %q, want it preserved", got)
 	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+		t.Fatalf("failed SaveAtomic left temp files: %v", entries)
+	}
 }
 
 func TestSaveAtomicSupportsMaxLengthBasename(t *testing.T) {
