@@ -375,6 +375,76 @@ func TestBatchExplicitMissingRootIsPlanError(t *testing.T) {
 	}
 }
 
+func TestBatchSymlinkSidecarNFOIsErrorNotMissingSkip(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	real := writeBatchFile(t, t.TempDir(), "real.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "media")
+	if err := os.Symlink(real, filepath.Join(library, "Old.nfo")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	writeBatchFile(t, library, "movie.nfo", `<movie><title>Fallback</title></movie>`)
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError {
+		t.Fatalf("diagnostics = %+v, want one error diagnostic for symlinked sidecar", plan.Diagnostics)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("operations = %+v, want no fallback past symlinked sidecar", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Old.mkv")); err != nil {
+		t.Errorf("media changed: %v", err)
+	}
+}
+
+func TestBatchSymlinkShowSidecarNFOIsErrorNotMissingSkip(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	real := writeBatchFile(t, t.TempDir(), "real.nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+	writeBatchFile(t, library, "Old.mkv", "media")
+	if err := os.Symlink(real, filepath.Join(library, "Old.nfo")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	cfg := batchConfig(library, config.KindShow, "", "", `${episode}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError {
+		t.Fatalf("diagnostics = %+v, want one error diagnostic for symlinked episode sidecar", plan.Diagnostics)
+	}
+}
+
+func TestBatchDirectorySidecarNFOIsErrorNotMissingSkip(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.mkv", "media")
+	if err := os.Mkdir(filepath.Join(library, "Old.nfo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 1 || plan.Diagnostics[0].Kind != renamer.DiagnosticError {
+		t.Fatalf("diagnostics = %+v, want one error diagnostic for directory sidecar", plan.Diagnostics)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 0 {
+		t.Errorf("operations = %+v, want no operations", plan.UnitPlan.Core.Operations)
+	}
+}
+
 func TestBatchMissingNFOSkipDoesNotBlockValidMovie(t *testing.T) {
 	t.Parallel()
 

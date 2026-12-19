@@ -245,7 +245,10 @@ func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[strin
 		return nil, &renamer.Diagnostic{Kind: kind, Path: mediaPath, Message: err.Error()}
 	}
 	if _, err := fsstate.RegularFile(unit.nfoPath); err != nil {
-		return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticSkip, Path: mediaPath, Message: "required NFO is missing"}
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticSkip, Path: mediaPath, Message: "required NFO is missing"}
+		}
+		return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: err.Error()}
 	}
 	unit.documents = make(map[string]*nfo.Document)
 	return unit, nil
@@ -325,18 +328,42 @@ func validRoot(unit *candidate, document *nfo.Document) bool {
 
 func movieNFO(mediaPath string) (string, direct.NFOAssociation, error) {
 	sidecar := direct.SameBasenameNFO(mediaPath)
-	if _, err := fsstate.RegularFile(sidecar); err == nil {
+	found, err := nfoCandidate(sidecar)
+	if err != nil {
+		return "", direct.NFOSidecar, err
+	}
+	if found {
 		return sidecar, direct.NFOSidecar, nil
 	}
 	container := filepath.Join(filepath.Dir(mediaPath), "movie.nfo")
-	if _, err := fsstate.RegularFile(container); err == nil {
+	found, err = nfoCandidate(container)
+	if err != nil {
+		return "", direct.NFOFixed, err
+	}
+	if found {
 		return container, direct.NFOFixed, nil
 	}
 	folderNamed := filepath.Join(filepath.Dir(mediaPath), filepath.Base(filepath.Dir(mediaPath))+".nfo")
-	if _, err := fsstate.RegularFile(folderNamed); err == nil {
+	found, err = nfoCandidate(folderNamed)
+	if err != nil {
+		return "", direct.NFOFolderNamed, err
+	}
+	if found {
 		return folderNamed, direct.NFOFolderNamed, nil
 	}
 	return "", direct.NFOSidecar, os.ErrNotExist
+}
+
+// nfoCandidate distinguishes a genuinely absent candidate from an existing but
+// invalid one (symlink, directory, permission), which must be an error.
+func nfoCandidate(path string) (bool, error) {
+	if _, err := fsstate.RegularFile(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func showRoot(root, mediaDirectory string, cache map[string]*nfo.Document) (string, string, error) {
