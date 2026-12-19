@@ -259,7 +259,43 @@ func TestMovieFolderOnlyRenameUpdatesFolderNamedNFO(t *testing.T) {
 	}
 }
 
-func TestBatchFolderAliasMatchesPreProbeFolderUnderRefreshAlways(t *testing.T) {
+func TestBatchProbesBeforeFolderRenderingOnce(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "movie.nfo", `<movie><title>Example</title></movie>`)
+	writeBatchFile(t, folder, "clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}.${video.height}`, "", `${folder}`)
+	cfg.Probe.Refresh = config.RefreshMissing
+	calls := 0
+	cache := &probe.Cache{Prober: batchProberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
+		calls++
+		return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", Height: 1080}}}, nil
+	})}
+	planner := Planner{Config: cfg, Cache: cache}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true, File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v, want probing to supply folder stream values", plan.Diagnostics)
+	}
+	if calls != 1 {
+		t.Errorf("probe calls = %d, want 1 (no second probe in unit planning)", calls)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "Example.1080", "Example.1080.mkv")); err != nil {
+		t.Errorf("folder/file names did not use probed values: %v", err)
+	}
+}
+
+func TestBatchFolderAliasMatchesProbedFolderUnderRefreshAlways(t *testing.T) {
 	t.Parallel()
 
 	library := t.TempDir()
@@ -282,8 +318,45 @@ func TestBatchFolderAliasMatchesPreProbeFolderUnderRefreshAlways(t *testing.T) {
 	if _, err := plan.UnitPlan.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(library, "Example.720", "Example.720.mkv")); err != nil {
-		t.Errorf("folder alias desynced from actual folder rename: %v", err)
+	if _, err := os.Stat(filepath.Join(library, "Example.1080", "Example.1080.mkv")); err != nil {
+		t.Errorf("folder and file alias did not use probed values: %v", err)
+	}
+}
+
+func TestBatchFolderOnlyProbeCachesStreamDetails(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	folder := filepath.Join(library, "Old")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, folder, "movie.nfo", `<movie><title>Example</title><!-- keep --></movie>`)
+	writeBatchFile(t, folder, "clip.mkv", "media")
+	cfg := batchConfig(library, config.KindMovie, `${movie.title}.${video.height}`, "", "")
+	cfg.Probe.Refresh = config.RefreshMissing
+	cache := &probe.Cache{Prober: batchProberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
+		return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", Height: 1080}}}, nil
+	})}
+	planner := Planner{Config: cfg, Cache: cache}
+	plan, err := planner.Plan(context.Background(), "", Selection{Folder: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", plan.Diagnostics)
+	}
+	if len(plan.UnitPlan.Core.Operations) != 2 || plan.UnitPlan.Core.Operations[0].Kind != renamer.OperationNFOUpdate {
+		t.Fatalf("operations = %+v, want pending NFO update before folder rename", plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	data := readBatchFile(t, filepath.Join(library, "Example.1080", "movie.nfo"))
+	for _, want := range []string{"<height>1080</height>", "<!-- keep -->"} {
+		if !strings.Contains(data, want) {
+			t.Errorf("applied folder-only NFO lacks %q", want)
+		}
 	}
 }
 

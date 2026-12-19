@@ -91,6 +91,25 @@ func UsesFolderAlias(templateText string) bool {
 	return false
 }
 
+// UsesStreamShortcut reports whether the template references a stream shortcut
+// (video, audio, or subtitle) in any parser-accepted form.
+func UsesStreamShortcut(templateText string) bool {
+	parts, err := parseTemplate(templateText)
+	if err != nil {
+		return false
+	}
+	for _, part := range parts {
+		if part.expression == nil || len(part.expression.path) == 0 {
+			continue
+		}
+		first := part.expression.path[0]
+		if !first.attribute && isStreamShortcut(first.name) {
+			return true
+		}
+	}
+	return false
+}
+
 func render(templateText, folderTemplate string, values Values, inFolder bool) (string, error) {
 	parts, err := parseTemplate(templateText)
 	if err != nil {

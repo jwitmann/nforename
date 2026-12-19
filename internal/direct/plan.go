@@ -61,6 +61,9 @@ type UnitRequest struct {
 	Association   NFOAssociation
 	FolderNFOBase string
 	FolderValue   string
+	// Refresh, when non-nil, is a probe result already computed by a batch
+	// prepass; unit planning then does not probe again.
+	Refresh *probe.RefreshResult
 }
 
 type mediaUnit struct {
@@ -73,6 +76,7 @@ type mediaUnit struct {
 	values            render.Values
 	association       NFOAssociation
 	folderNFOBase     string
+	refresh           *probe.RefreshResult
 }
 
 // Plan resolves one exact direct input, performs any required read-only probe,
@@ -109,6 +113,7 @@ func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, err
 		document:          request.Document,
 		association:       request.Association,
 		folderNFOBase:     request.FolderNFOBase,
+		refresh:           request.Refresh,
 		values: render.Values{
 			Documents:      documents,
 			Media:          request.Document,
@@ -123,12 +128,18 @@ func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) 
 	if unit.category.Templates.File == "" {
 		return planWithoutFileOperation(unit)
 	}
-	if p.Cache == nil {
-		return nil, fmt.Errorf("direct planner requires probe cache")
-	}
-	refresh, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
-	if err != nil {
-		return nil, fmt.Errorf("plan direct media %s: %w", unit.mediaPath, err)
+	var refresh probe.RefreshResult
+	if unit.refresh != nil {
+		refresh = *unit.refresh
+	} else {
+		if p.Cache == nil {
+			return nil, fmt.Errorf("direct planner requires probe cache")
+		}
+		var err error
+		refresh, err = p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
+		if err != nil {
+			return nil, fmt.Errorf("plan direct media %s: %w", unit.mediaPath, err)
+		}
 	}
 	if unit.values.FolderValue == "" && render.UsesFolderAlias(unit.category.Templates.File) && unit.category.Templates.Folder != "" {
 		renderedFolder, err := render.RenderFolder(unit.category.Templates.Folder, unit.values)
@@ -159,26 +170,24 @@ func (p *Planner) planUnit(ctx context.Context, unit *mediaUnit) (*Plan, error) 
 	return assemblePlan(unit, newStem, refresh)
 }
 
-func emptyPlan() (*Plan, error) {
-	renames, err := planRenames(nil)
-	if err != nil {
-		return nil, err
-	}
-	return &Plan{renames: renames}, nil
-}
-
 func planWithoutFileOperation(unit *mediaUnit) (*Plan, error) {
-	if unit.association != NFOFolderNamed || unit.folderNFOBase == "" {
-		return emptyPlan()
+	plan := &Plan{}
+	if unit.refresh != nil && unit.refresh.Changed {
+		plan.Core.Operations = append(plan.Core.Operations, renamer.Operation{
+			Kind: renamer.OperationNFOUpdate, OldPath: unit.nfoPath, NewPath: unit.nfoPath,
+		})
+		plan.updates = append(plan.updates, nfoUpdate{path: unit.nfoPath, document: unit.document, operation: 0})
 	}
-	target := filepath.Join(filepath.Dir(unit.nfoPath), unit.folderNFOBase+".nfo")
-	if filepath.Clean(target) == filepath.Clean(unit.nfoPath) {
-		return emptyPlan()
+	if unit.association == NFOFolderNamed && unit.folderNFOBase != "" {
+		target := filepath.Join(filepath.Dir(unit.nfoPath), unit.folderNFOBase+".nfo")
+		if filepath.Clean(target) != filepath.Clean(unit.nfoPath) {
+			operation := len(plan.Core.Operations)
+			plan.Core.Operations = append(plan.Core.Operations, renamer.Operation{
+				Kind: renamer.OperationRename, OldPath: unit.nfoPath, NewPath: target,
+			})
+			plan.fileRenames = []fileRename{{source: unit.nfoPath, target: target, operation: operation}}
+		}
 	}
-	plan := &Plan{fileRenames: []fileRename{{source: unit.nfoPath, target: target, operation: 0}}}
-	plan.Core.Operations = append(plan.Core.Operations, renamer.Operation{
-		Kind: renamer.OperationRename, OldPath: unit.nfoPath, NewPath: target,
-	})
 	renames, err := planRenames(plan.fileRenames)
 	if err != nil {
 		return nil, err

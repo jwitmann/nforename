@@ -58,6 +58,7 @@ type candidate struct {
 	folderName   string
 	seasonName   string
 	seasonNumber int64
+	refresh      *probe.RefreshResult
 	unitPlan     *direct.Plan
 	included     bool
 }
@@ -85,6 +86,7 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	}
 	candidates, discoverDiagnostics := p.discover(roots)
 	diagnostics = append(diagnostics, discoverDiagnostics...)
+	p.probeUnits(ctx, candidates, selection, &diagnostics)
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
 	p.prepareSeasons(candidates, selection, &diagnostics)
 	p.planUnits(ctx, candidates, selection, &diagnostics)
@@ -388,6 +390,46 @@ func existingSeason(showRoot, mediaDirectory string) string {
 	return filepath.Join(showRoot, first)
 }
 
+// probeUnits refreshes streamdetails before folder/season rendering when those
+// selected templates read stream shortcuts, so batch names use the same probed
+// values as direct mode. Unit planning reuses these results without re-probing.
+func (p *Planner) probeUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) {
+	for _, unit := range candidates {
+		if !unit.included || !folderOrSeasonNeedsProbe(unit, selection) {
+			continue
+		}
+		if p.Cache == nil {
+			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: "batch planner requires probe cache"})
+			unit.included = false
+			continue
+		}
+		result, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
+		if err != nil {
+			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
+			unit.included = false
+			continue
+		}
+		unit.refresh = &result
+	}
+}
+
+func folderOrSeasonNeedsProbe(unit *candidate, selection Selection) bool {
+	folderTemplate := unit.category.Templates.Folder
+	folderStreams := render.UsesStreamShortcut(folderTemplate)
+	if selection.Folder && unit.titlePath != filepath.Clean(unit.categoryRoot) && folderStreams {
+		return true
+	}
+	if selection.Season && unit.seasonPath != "" && unit.category.Templates.Season != "" {
+		if render.UsesStreamShortcut(unit.category.Templates.Season) {
+			return true
+		}
+		if folderStreams && render.UsesFolderAlias(unit.category.Templates.Season) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) []*candidate {
 	if !selection.Folder {
 		return candidates
@@ -562,6 +604,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 			Category: category, MediaPath: unit.mediaPath, NFOPath: unit.nfoPath,
 			TitleFolder: filepath.Base(unit.titlePath), Document: unit.document, Documents: unit.documents,
 			Association: unit.association, FolderNFOBase: folderBase, FolderValue: folderValue,
+			Refresh: unit.refresh,
 		})
 		if err != nil {
 			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
