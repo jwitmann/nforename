@@ -428,7 +428,7 @@ func TestBatchRejectsSharedContainerNFOWithoutBlockingValidUnits(t *testing.T) {
 	}
 }
 
-func TestBatchNestedAudioRootInsideActiveRootIsSkipped(t *testing.T) {
+func TestBatchNestedUnsupportedCategoryRootDoesNotOverrideNFOKind(t *testing.T) {
 	t.Parallel()
 
 	library := t.TempDir()
@@ -448,8 +448,14 @@ func TestBatchNestedAudioRootInsideActiveRootIsSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 0 {
-		t.Errorf("diagnostics/operations = %+v/%+v, want nested audio category skipped silently", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want movie NFO selected across nested unsupported root", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(nested, "Ignored.mkv")); err != nil {
+		t.Errorf("movie NFO under nested unsupported category root was not processed: %v", err)
 	}
 }
 
@@ -941,6 +947,39 @@ func TestBatchIgnoresExtensionsDisallowedBySelectedCategory(t *testing.T) {
 	}
 }
 
+func TestBatchSameStemOtherKindExtensionDoesNotBlockSelectedKindMedia(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	otherRoot := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "movie media")
+	ignored := writeBatchFile(t, library, "Old.mp4", "mv-extension media")
+	cfg := config.DefaultConfig()
+	cfg.Probe.Refresh = config.RefreshNever
+	cfg.Categories = []config.Category{
+		{Name: "movies", Kind: config.KindMovie, Roots: []string{library}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.movie`}},
+		{Name: "mv", Kind: config.KindMusicVideo, Roots: []string{otherRoot}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${musicvideo.title}`}},
+	}
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want only selected-kind media pair", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "New.movie.mkv")); err != nil {
+		t.Error(err)
+	}
+	if got := readBatchFile(t, ignored); got != "mv-extension media" {
+		t.Error("same-stem media disallowed by selected kind category changed")
+	}
+}
+
 func TestBatchEmptyCategoryAllowlistIsInert(t *testing.T) {
 	t.Parallel()
 
@@ -965,40 +1004,100 @@ func TestBatchEmptyCategoryAllowlistIsInert(t *testing.T) {
 	}
 }
 
-func TestBatchUsesLongestRootCategoryAcrossOverlaps(t *testing.T) {
+func TestBatchSelectsCategoryByNFOKindAcrossConfiguredRoots(t *testing.T) {
 	t.Parallel()
 
-	library := t.TempDir()
-	nested := filepath.Join(library, "nested")
-	if err := os.Mkdir(nested, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeBatchFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
-	writeBatchFile(t, nested, "Old.mkv", "media")
-	writeBatchFile(t, nested, "Other.nfo", `<movie><title>Ignored</title></movie>`)
-	ignored := writeBatchFile(t, nested, "Other.mp4", "outer-allowed-inner-disallowed")
+	movieRoot := t.TempDir()
+	mvRoot := t.TempDir()
+	writeBatchFile(t, mvRoot, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, mvRoot, "Old.mkv", "movie media")
+	writeBatchFile(t, movieRoot, "Clip.nfo", `<musicvideo><title>Clip</title></musicvideo>`)
+	writeBatchFile(t, movieRoot, "Clip.mp4", "mv media")
 	cfg := config.DefaultConfig()
 	cfg.Probe.Refresh = config.RefreshNever
 	cfg.Categories = []config.Category{
-		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${movie.title}.outer`}},
-		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.inner`}},
+		{Name: "movies", Kind: config.KindMovie, Roots: []string{movieRoot}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.movie`}},
+		{Name: "mv", Kind: config.KindMusicVideo, Roots: []string{mvRoot}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${musicvideo.title}.mv`}},
 	}
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
 	plan, err := planner.Plan(context.Background(), "", Selection{File: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 4 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want both kinds selected by NFO across roots", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
 	if _, err := plan.UnitPlan.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(nested, "New.inner.mkv")); err != nil {
-		t.Errorf("longest root category was not used: %v", err)
+	for _, path := range []string{
+		filepath.Join(mvRoot, "New.movie.mkv"),
+		filepath.Join(mvRoot, "New.movie.nfo"),
+		filepath.Join(movieRoot, "Clip.mv.mp4"),
+		filepath.Join(movieRoot, "Clip.mv.nfo"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %s: %v", path, err)
+		}
 	}
-	if got := readBatchFile(t, ignored); got != "outer-allowed-inner-disallowed" {
-		t.Error("outer category allowlist overrode nested category rejection")
+}
+
+func TestBatchExplicitRootOutsideConfiguredRootsUsesNFOKind(t *testing.T) {
+	t.Parallel()
+
+	configuredRoot := t.TempDir()
+	library := t.TempDir()
+	writeBatchFile(t, library, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeBatchFile(t, library, "Old.mkv", "media")
+	cfg := batchConfig(configuredRoot, config.KindMovie, "", "", `${movie.title}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), library, Selection{File: true})
+	if err != nil {
+		t.Fatalf("Plan explicit root outside configured roots: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(nested, "Other.nfo")); err != nil {
-		t.Error("nested-disallowed NFO was processed")
+	if len(plan.Diagnostics) != 0 || len(plan.UnitPlan.Core.Operations) != 2 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want movie pair by NFO kind", plan.Diagnostics, plan.UnitPlan.Core.Operations)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(library, "New.mkv")); err != nil {
+		t.Errorf("explicit root outside configured roots did not apply: %v", err)
+	}
+}
+
+func TestBatchExplicitRootShowFolderUsesTVKindAndBoundary(t *testing.T) {
+	t.Parallel()
+
+	configuredRoot := t.TempDir()
+	library := t.TempDir()
+	show := filepath.Join(library, "OldShow")
+	season := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBatchFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title><year>2020</year></tvshow>`)
+	writeBatchFile(t, season, "Old.nfo", `<episodedetails><season>1</season><episode>2</episode></episodedetails>`)
+	writeBatchFile(t, season, "Old.mkv", "episode")
+	cfg := batchConfig(configuredRoot, config.KindTV, `${tvshow.title}.${tvshow.year}`, `S${season, "%02d"}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), library, Selection{Folder: true, Season: true, File: true})
+	if err != nil {
+		t.Fatalf("Plan explicit show root: %v", err)
+	}
+	if len(plan.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", plan.Diagnostics)
+	}
+	if _, err := plan.UnitPlan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".mkv", ".nfo"} {
+		if _, err := os.Stat(filepath.Join(library, "Show.2020", "S01", "Show.2020.S01.E02"+suffix)); err != nil {
+			t.Errorf("episode rename%s: %v", suffix, err)
+		}
+	}
+	if _, err := os.Stat(show); !os.IsNotExist(err) {
+		t.Error("show title folder was not renamed inside the explicit batch root")
 	}
 }
 

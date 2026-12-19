@@ -251,44 +251,40 @@ func TestPlanRejectsRepeatedEpisodeNumbering(t *testing.T) {
 	}
 }
 
-func TestPlanDirectUsesLongestCategoryAllowlistAcrossOverlap(t *testing.T) {
+func TestPlanDirectUsesSelectedKindCategoryAllowlist(t *testing.T) {
 	t.Parallel()
 
-	library := t.TempDir()
-	nested := filepath.Join(library, "nested")
-	if err := os.Mkdir(nested, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeDirectFile(t, nested, "Old.nfo", `<movie><title>New</title></movie>`)
-	media := writeDirectFile(t, nested, "Old.mkv", "media")
-	writeDirectFile(t, nested, "Other.nfo", `<movie><title>Ignored</title></movie>`)
-	other := writeDirectFile(t, nested, "Other.mp4", "outer-allowed-inner-disallowed")
+	root := t.TempDir()
+	other := t.TempDir()
+	writeDirectFile(t, root, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeDirectFile(t, root, "Old.mkv", "media")
+	otherMedia := writeDirectFile(t, root, "Old.mp4", "other-category-extension")
 	cfg := config.DefaultConfig()
 	cfg.Probe.Refresh = config.RefreshNever
 	cfg.Categories = []config.Category{
-		{Name: "outer", Kind: config.KindMovie, Roots: []string{library}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${movie.title}.outer`}},
-		{Name: "inner", Kind: config.KindMovie, Roots: []string{nested}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.inner`}},
+		{Name: "movies", Kind: config.KindMovie, Roots: []string{root}, MediaExtensions: []string{".mkv"}, Templates: config.Templates{File: `${movie.title}.movie`}},
+		{Name: "mv", Kind: config.KindMusicVideo, Roots: []string{other}, MediaExtensions: []string{".mp4"}, Templates: config.Templates{File: `${musicvideo.title}`}},
 	}
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
-	if _, err := planner.Plan(context.Background(), other); err == nil {
-		t.Fatal("direct planner used outer allowlist for inner-disallowed media")
+	if _, err := planner.Plan(context.Background(), otherMedia); err == nil {
+		t.Fatal("direct movie NFO accepted an extension only allowed by another kind")
 	}
-	plan, err := planner.Plan(context.Background(), media)
+	plan, err := planner.Plan(context.Background(), filepath.Join(root, "Old.mkv"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := plan.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(nested, "New.inner.mkv")); err != nil {
-		t.Errorf("direct longest-category allowlist was not used: %v", err)
+	if _, err := os.Stat(filepath.Join(root, "New.movie.mkv")); err != nil {
+		t.Errorf("selected kind category was not used: %v", err)
 	}
-	if got := readDirectFile(t, other); got != "outer-allowed-inner-disallowed" {
-		t.Error("inner-disallowed direct media changed")
+	if got := readDirectFile(t, otherMedia); got != "other-category-extension" {
+		t.Error("non-selected-kind extension file changed")
 	}
 }
 
-func TestDirectAudioKindIsOutOfScope(t *testing.T) {
+func TestDirectUsesNFOKindNotConfiguredAudioRoot(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -296,8 +292,8 @@ func TestDirectAudioKindIsOutOfScope(t *testing.T) {
 	media := writeDirectFile(t, root, "Old.mkv", "media")
 	cfg := directConfig(root, config.KindAudio, "", `${movie.title}`)
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
-	if _, err := planner.Plan(context.Background(), media); err == nil || !strings.Contains(err.Error(), "out of scope") {
-		t.Fatalf("Plan error = %v, want out-of-scope error", err)
+	if _, err := planner.Plan(context.Background(), media); err == nil || !strings.Contains(err.Error(), "no configured category") {
+		t.Fatalf("Plan error = %v, want missing movie category from NFO kind", err)
 	}
 }
 
@@ -318,17 +314,52 @@ func TestPlanBlankTemplateIsNoOpWithoutProber(t *testing.T) {
 	}
 }
 
-func TestPlanRejectsInputOutsideConfiguredRoots(t *testing.T) {
+func TestPlanDirectAcceptsInputOutsideConfiguredRootsByNFOKind(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
+	configuredRoot := t.TempDir()
 	other := t.TempDir()
 	writeDirectFile(t, other, "Old.nfo", `<movie><title>New</title></movie>`)
-	writeDirectFile(t, other, "Old.mkv", "media")
-	cfg := directConfig(root, config.KindMovie, "", `${movie.title}`)
+	mediaPath := writeDirectFile(t, other, "Old.mkv", "media")
+	cfg := directConfig(configuredRoot, config.KindMovie, "", `${movie.title}`)
 	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
-	if _, err := planner.Plan(context.Background(), filepath.Join(other, "Old")); err == nil {
-		t.Fatal("Plan accepted implicit category outside configured roots")
+	plan, err := planner.Plan(context.Background(), mediaPath)
+	if err != nil {
+		t.Fatalf("Plan outside configured roots: %v", err)
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "New.mkv")); err != nil {
+		t.Errorf("movie outside configured roots did not rename by NFO kind: %v", err)
+	}
+}
+
+func TestPlanDirectEpisodeOutsideConfiguredRootsFindsShowNFO(t *testing.T) {
+	t.Parallel()
+
+	configuredRoot := t.TempDir()
+	showRoot := t.TempDir()
+	season := filepath.Join(showRoot, "Season 1")
+	if err := os.Mkdir(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDirectFile(t, showRoot, "tvshow.nfo", `<tvshow><title>Show</title><year>2020</year></tvshow>`)
+	writeDirectFile(t, season, "Old.nfo", `<episodedetails><season>1</season><episode>2</episode></episodedetails>`)
+	mediaPath := writeDirectFile(t, season, "Old.mkv", "episode")
+	cfg := directConfig(configuredRoot, config.KindTV, `${tvshow.title}.${tvshow.year}`, `${folder}.S${season, "%02d"}.E${episode, "%02d"}`)
+	planner := Planner{Config: cfg, Cache: &probe.Cache{}}
+	plan, err := planner.Plan(context.Background(), mediaPath)
+	if err != nil {
+		t.Fatalf("Plan episode outside configured roots: %v", err)
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".mkv", ".nfo"} {
+		if _, err := os.Stat(filepath.Join(season, "Show.2020.S01.E02"+suffix)); err != nil {
+			t.Errorf("episode outside configured roots did not rename%s: %v", suffix, err)
+		}
 	}
 }
 

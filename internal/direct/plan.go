@@ -197,93 +197,38 @@ func planWithoutFileOperation(unit *mediaUnit) (*Plan, error) {
 }
 
 func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
-	category, root, err := SelectCategory(p.Config, input)
-	if err != nil {
-		return nil, err
-	}
-	mediaPath, nfoPath, err := resolveInput(input, category.MediaExtensions)
-	if err != nil {
-		return nil, err
-	}
-	document, err := nfo.ReadFile(nfoPath)
+	resolved, err := resolveInput(p.Config, input)
 	if err != nil {
 		return nil, err
 	}
 	unit := &mediaUnit{
-		category:          category,
-		mediaPath:         mediaPath,
-		nfoPath:           nfoPath,
+		category:          resolved.category,
+		mediaPath:         resolved.mediaPath,
+		nfoPath:           resolved.nfoPath,
 		companionSuffixes: append([]string(nil), p.Config.CompanionSuffixes...),
-		document:          document,
+		document:          resolved.document,
 		values: render.Values{
 			Documents: make(map[string]*nfo.Document),
-			Media:     document,
+			Media:     resolved.document,
 		},
 	}
-	switch category.Kind {
-	case config.KindMovie, config.KindMusicVideo:
-		expectedRoot := "movie"
-		if category.Kind == config.KindMusicVideo {
-			expectedRoot = "musicvideo"
+	if resolved.category.Kind.Episodic() {
+		if err := ValidateSingleEpisode(resolved.document); err != nil {
+			return nil, fmt.Errorf("episode NFO %s: %w", resolved.nfoPath, err)
 		}
-		if document.Root().Name.Local != expectedRoot {
-			return nil, fmt.Errorf("direct %s NFO %s has root %q", category.Kind, nfoPath, document.Root().Name.Local)
-		}
-		unit.titleFolder = filepath.Base(filepath.Dir(mediaPath))
-		unit.values.Documents[expectedRoot] = document
-	case config.KindTV, config.KindShow:
-		if document.Root().Name.Local != "episodedetails" {
-			return nil, fmt.Errorf("direct episode NFO %s has root %q", nfoPath, document.Root().Name.Local)
-		}
-		if err := ValidateSingleEpisode(document); err != nil {
-			return nil, fmt.Errorf("episode NFO %s: %w", nfoPath, err)
-		}
-		showRoot, showDocument, err := FindShowDocument(root, filepath.Dir(mediaPath))
+		showRoot, showDocument, err := FindNearestShowDocument(filepath.Dir(resolved.mediaPath))
 		if err != nil {
 			return nil, err
 		}
 		unit.titleFolder = filepath.Base(showRoot)
 		unit.values.Documents["tvshow"] = showDocument
-		unit.values.Documents["episodedetails"] = document
-	default:
-		return nil, fmt.Errorf("direct kind %q is out of scope", category.Kind)
+		unit.values.Documents["episodedetails"] = resolved.document
+	} else {
+		unit.titleFolder = filepath.Base(filepath.Dir(resolved.mediaPath))
+		unit.values.Documents[resolved.document.Root().Name.Local] = resolved.document
 	}
 	unit.values.ExistingFolder = unit.titleFolder
 	return unit, nil
-}
-
-// SelectCategory returns the unique longest configured root containing input.
-func SelectCategory(cfg *config.Config, input string) (config.Category, string, error) {
-	absolute, err := filepath.Abs(input)
-	if err != nil {
-		return config.Category{}, "", err
-	}
-	absolute = filepath.Clean(absolute)
-	bestLength := -1
-	var matches []config.Category
-	var bestRoot string
-	for _, category := range cfg.Categories {
-		for _, root := range category.Roots {
-			root = filepath.Clean(root)
-			if !PathWithin(root, absolute) {
-				continue
-			}
-			if len(root) > bestLength {
-				bestLength = len(root)
-				matches = []config.Category{category}
-				bestRoot = root
-			} else if len(root) == bestLength {
-				matches = append(matches, category)
-			}
-		}
-	}
-	if len(matches) == 0 {
-		return config.Category{}, "", fmt.Errorf("direct input %s is outside configured category roots", absolute)
-	}
-	if len(matches) != 1 {
-		return config.Category{}, "", fmt.Errorf("direct input %s has ambiguous category roots", absolute)
-	}
-	return matches[0], bestRoot, nil
 }
 
 // PathWithin reports whether path is root or one of its descendants.
@@ -302,9 +247,25 @@ func ValidateSingleEpisode(document *nfo.Document) error {
 	return nil
 }
 
-// FindShowDocument finds the nearest tvshow.nfo up to a configured root.
+// FindShowDocument finds the nearest tvshow.nfo at or above mediaDirectory,
+// bounded by root. It is the containment boundary for batch scans.
 func FindShowDocument(root, mediaDirectory string) (string, *nfo.Document, error) {
-	for current := filepath.Clean(mediaDirectory); PathWithin(root, current); current = filepath.Dir(current) {
+	root = filepath.Clean(root)
+	mediaDirectory = filepath.Clean(mediaDirectory)
+	if !PathWithin(root, mediaDirectory) {
+		return "", nil, fmt.Errorf("episode media %s is outside root %s", mediaDirectory, root)
+	}
+	return findShowDocument(mediaDirectory, root)
+}
+
+// FindNearestShowDocument finds the nearest tvshow.nfo above mediaDirectory
+// without a configured-root boundary, for direct episode input.
+func FindNearestShowDocument(mediaDirectory string) (string, *nfo.Document, error) {
+	return findShowDocument(filepath.Clean(mediaDirectory), "")
+}
+
+func findShowDocument(mediaDirectory, root string) (string, *nfo.Document, error) {
+	for current := mediaDirectory; ; current = filepath.Dir(current) {
 		candidate := filepath.Join(current, "tvshow.nfo")
 		if _, err := fsstate.RegularFile(candidate); err == nil {
 			document, err := nfo.ReadFile(candidate)
@@ -318,9 +279,13 @@ func FindShowDocument(root, mediaDirectory string) (string, *nfo.Document, error
 		} else if !os.IsNotExist(err) {
 			return "", nil, fmt.Errorf("inspect show NFO %s: %w", candidate, err)
 		}
-		if current == filepath.Clean(root) {
+		parent := filepath.Dir(current)
+		if current == root || parent == current {
 			break
 		}
+	}
+	if root == "" {
+		return "", nil, fmt.Errorf("episode requires tvshow.nfo above %s: %w", mediaDirectory, os.ErrNotExist)
 	}
 	return "", nil, fmt.Errorf("episode requires tvshow.nfo between %s and %s: %w", mediaDirectory, root, os.ErrNotExist)
 }

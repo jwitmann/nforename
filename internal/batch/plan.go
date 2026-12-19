@@ -37,22 +37,19 @@ type Plan struct {
 }
 
 type scanRoot struct {
-	category     config.Category
-	path         string
-	categoryRoot string
+	path     string
+	boundary string
 }
 
 type candidate struct {
 	id           int
 	category     config.Category
-	categoryRoot string
+	boundary     string
 	mediaPath    string
 	nfoPath      string
 	titlePath    string
-	showRoot     string
 	seasonPath   string
 	document     *nfo.Document
-	showDocument *nfo.Document
 	documents    map[string]*nfo.Document
 	association  direct.NFOAssociation
 	folderName   string
@@ -84,7 +81,7 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if err != nil {
 		return nil, err
 	}
-	candidates, discoverDiagnostics := p.discover(roots)
+	candidates, discoverDiagnostics := p.discover(roots, selection)
 	diagnostics = append(diagnostics, discoverDiagnostics...)
 	p.probeUnits(ctx, candidates, selection, &diagnostics)
 	candidates = p.prepareFolders(candidates, selection, &diagnostics)
@@ -125,25 +122,21 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 			return nil, nil, err
 		}
 		absolute = filepath.Clean(absolute)
-		category, root, err := direct.SelectCategory(p.Config, absolute)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !category.Kind.Supported() {
-			return nil, nil, nil
-		}
 		if _, err := fsstate.Directory(absolute); err != nil {
 			return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
 		}
-		if categoryActive(category, selection) {
-			return []scanRoot{{category: category, path: absolute, categoryRoot: root}}, nil, nil
+		if !hasActiveCategory(p.Config, selection) {
+			return nil, nil, nil
 		}
+		return []scanRoot{{path: absolute, boundary: absolute}}, nil, nil
+	}
+	if !hasActiveCategory(p.Config, selection) {
 		return nil, nil, nil
 	}
 	var roots []scanRoot
 	var diagnostics []renamer.Diagnostic
 	for _, category := range p.Config.Categories {
-		if !categoryActive(category, selection) || !category.Kind.Supported() {
+		if !category.Kind.Supported() {
 			continue
 		}
 		for _, root := range category.Roots {
@@ -153,10 +146,20 @@ func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []re
 				})
 				continue
 			}
-			roots = append(roots, scanRoot{category: category, path: filepath.Clean(root), categoryRoot: filepath.Clean(root)})
+			clean := filepath.Clean(root)
+			roots = append(roots, scanRoot{path: clean, boundary: clean})
 		}
 	}
 	return roots, diagnostics, nil
+}
+
+func hasActiveCategory(cfg *config.Config, selection Selection) bool {
+	for _, category := range cfg.Categories {
+		if category.Kind.Supported() && categoryActive(category, selection) {
+			return true
+		}
+	}
+	return false
 }
 
 func categoryActive(category config.Category, selection Selection) bool {
@@ -165,11 +168,11 @@ func categoryActive(category config.Category, selection Selection) bool {
 		(selection.File && category.Templates.File != "")
 }
 
-func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic) {
+func (p *Planner) discover(roots []scanRoot, selection Selection) ([]*candidate, []renamer.Diagnostic) {
 	var candidates []*candidate
 	var diagnostics []renamer.Diagnostic
 	var seen []os.FileInfo
-	showCache := make(map[string]*nfo.Document)
+	extensions := direct.SupportedMediaExtensions(p.Config)
 	for _, root := range roots {
 		_ = filepath.WalkDir(root.path, func(path string, entry os.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -179,16 +182,7 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
-			associationRoot := root
-			category, categoryRoot, err := direct.SelectCategory(p.Config, path)
-			if err != nil {
-				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: path, Message: err.Error()})
-				return nil
-			}
-			if !category.Kind.Supported() {
-				return nil
-			}
-			if !direct.IsMediaExtension(filepath.Ext(path), category.MediaExtensions) {
+			if !direct.IsMediaExtension(filepath.Ext(path), extensions) {
 				return nil
 			}
 			info, err := fsstate.RegularFile(path)
@@ -196,9 +190,7 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 				return nil
 			}
 			seen = append(seen, info)
-			associationRoot.category = category
-			associationRoot.categoryRoot = categoryRoot
-			unit, diagnostic := p.associate(associationRoot, path, showCache)
+			unit, diagnostic := associate(root, path)
 			if diagnostic != nil {
 				diagnostics = append(diagnostics, *diagnostic)
 				return nil
@@ -208,7 +200,7 @@ func (p *Planner) discover(roots []scanRoot) ([]*candidate, []renamer.Diagnostic
 			return nil
 		})
 	}
-	return resolveAssociations(candidates, diagnostics)
+	return p.resolveAssociations(candidates, selection, diagnostics)
 }
 
 func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
@@ -220,32 +212,21 @@ func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
 	return false
 }
 
-func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[string]*nfo.Document) (*candidate, *renamer.Diagnostic) {
+func associate(root scanRoot, mediaPath string) (*candidate, *renamer.Diagnostic) {
 	unit := &candidate{
-		category: root.category, categoryRoot: root.categoryRoot, mediaPath: filepath.Clean(mediaPath), included: true,
+		boundary:  root.boundary,
+		mediaPath: filepath.Clean(mediaPath),
+		titlePath: filepath.Dir(mediaPath),
+		documents: make(map[string]*nfo.Document),
+		included:  true,
 	}
 	var err error
-	switch root.category.Kind {
-	case config.KindMovie:
-		unit.nfoPath, unit.association, err = movieNFO(mediaPath)
-		unit.titlePath = filepath.Dir(mediaPath)
-	case config.KindMusicVideo:
-		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
-		unit.titlePath = filepath.Dir(mediaPath)
-	case config.KindTV, config.KindShow:
-		unit.nfoPath = direct.SameBasenameNFO(mediaPath)
-		unit.showRoot, unit.titlePath, err = showRoot(root.categoryRoot, filepath.Dir(mediaPath), showCache)
-		if err == nil {
-			unit.showDocument = showCache[filepath.Join(unit.showRoot, "tvshow.nfo")]
-			unit.seasonPath = existingSeason(unit.showRoot, filepath.Dir(mediaPath))
-		}
-	default:
-		err = fmt.Errorf("kind %s is out of scope", root.category.Kind)
-	}
+	unit.nfoPath, unit.association, err = movieNFO(mediaPath)
 	if err != nil {
 		kind := renamer.DiagnosticError
 		if errors.Is(err, os.ErrNotExist) {
 			kind = renamer.DiagnosticSkip
+			err = fmt.Errorf("required NFO is missing")
 		}
 		return nil, &renamer.Diagnostic{Kind: kind, Path: mediaPath, Message: err.Error()}
 	}
@@ -255,59 +236,71 @@ func (p *Planner) associate(root scanRoot, mediaPath string, showCache map[strin
 		}
 		return nil, &renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: err.Error()}
 	}
-	unit.documents = make(map[string]*nfo.Document)
 	return unit, nil
 }
 
-func resolveAssociations(candidates []*candidate, diagnostics []renamer.Diagnostic) ([]*candidate, []renamer.Diagnostic) {
-	fallbacks := make(map[string][]int)
+func (p *Planner) resolveAssociations(candidates []*candidate, selection Selection, diagnostics []renamer.Diagnostic) ([]*candidate, []renamer.Diagnostic) {
+	accepted := make([]*candidate, len(candidates))
+	groups := make(map[string][]int)
 	for _, unit := range candidates {
-		fallbacks[unit.nfoPath] = append(fallbacks[unit.nfoPath], unit.id)
-	}
-	invalid := make(map[int]bool)
-	for _, path := range sortedFallbackKeys(fallbacks) {
-		ids := fallbacks[path]
-		if len(ids) < 2 {
-			continue
-		}
-		for _, id := range ids {
-			invalid[id] = true
-			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: candidates[id].mediaPath, Message: "container NFO is shared by multiple media: " + path})
-		}
-	}
-	valid := make([]*candidate, 0, len(candidates))
-	for _, unit := range candidates {
-		if invalid[unit.id] {
-			continue
-		}
 		document, err := nfo.ReadFile(unit.nfoPath)
 		if err != nil {
 			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
 			continue
 		}
-		if !validRoot(unit, document) {
+		if unit.association != direct.NFOSidecar && document.Root().Name.Local != "movie" {
 			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "unexpected NFO root " + document.Root().Name.Local})
 			continue
 		}
+		category, err := direct.CategoryForDocument(p.Config, document)
+		if err != nil {
+			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: err.Error()})
+			continue
+		}
+		if !categoryActive(category, selection) {
+			continue
+		}
+		if !direct.IsMediaExtension(filepath.Ext(unit.mediaPath), category.MediaExtensions) {
+			continue
+		}
+		unit.category = category
 		unit.document = document
 		unit.documents[document.Root().Name.Local] = document
+		accepted[unit.id] = unit
+		groups[unit.nfoPath] = append(groups[unit.nfoPath], unit.id)
+	}
+	invalid := make(map[int]bool)
+	for _, path := range sortedFallbackKeys(groups) {
+		ids := groups[path]
+		if len(ids) < 2 {
+			continue
+		}
+		for _, id := range ids {
+			invalid[id] = true
+			diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: accepted[id].mediaPath, Message: "container NFO is shared by multiple media: " + path})
+		}
+	}
+	valid := make([]*candidate, 0, len(candidates))
+	for _, unit := range candidates {
+		if accepted[unit.id] == nil || invalid[unit.id] {
+			continue
+		}
 		if unit.category.Kind.Episodic() {
-			if err := direct.ValidateSingleEpisode(document); err != nil {
+			if err := direct.ValidateSingleEpisode(unit.document); err != nil {
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "multiple episode numbering values are unsupported or ambiguous"})
 				continue
 			}
-			showDocument := unit.showDocument
-			if showDocument == nil {
-				showDocument, err = nfo.ReadFile(filepath.Join(unit.showRoot, "tvshow.nfo"))
-				if err != nil {
-					diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
-					continue
+			showDirectory, showDocument, err := direct.FindShowDocument(unit.boundary, filepath.Dir(unit.mediaPath))
+			if err != nil {
+				kind := renamer.DiagnosticError
+				if errors.Is(err, os.ErrNotExist) {
+					kind = renamer.DiagnosticSkip
 				}
-			}
-			if showDocument.Root().Name.Local != "tvshow" {
-				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: "unexpected tvshow.nfo root"})
+				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: kind, Path: unit.mediaPath, Message: err.Error()})
 				continue
 			}
+			unit.titlePath = showDirectory
+			unit.seasonPath = existingSeason(showDirectory, filepath.Dir(unit.mediaPath))
 			unit.documents["tvshow"] = showDocument
 		}
 		unit.id = len(valid)
@@ -323,12 +316,6 @@ func sortedFallbackKeys(groups map[string][]int) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-func validRoot(unit *candidate, document *nfo.Document) bool {
-	return (unit.category.Kind == config.KindMovie && document.Root().Name.Local == "movie") ||
-		(unit.category.Kind == config.KindMusicVideo && document.Root().Name.Local == "musicvideo") ||
-		(unit.category.Kind.Episodic() && document.Root().Name.Local == "episodedetails")
 }
 
 func movieNFO(mediaPath string) (string, direct.NFOAssociation, error) {
@@ -371,15 +358,6 @@ func nfoCandidate(path string) (bool, error) {
 	return true, nil
 }
 
-func showRoot(root, mediaDirectory string, cache map[string]*nfo.Document) (string, string, error) {
-	showRoot, document, err := direct.FindShowDocument(root, mediaDirectory)
-	if err != nil {
-		return "", "", err
-	}
-	cache[filepath.Join(showRoot, "tvshow.nfo")] = document
-	return showRoot, showRoot, nil
-}
-
 func existingSeason(showRoot, mediaDirectory string) string {
 	if mediaDirectory == showRoot {
 		return ""
@@ -418,7 +396,7 @@ func (p *Planner) probeUnits(ctx context.Context, candidates []*candidate, selec
 func folderOrSeasonNeedsProbe(unit *candidate, selection Selection) bool {
 	folderTemplate := unit.category.Templates.Folder
 	folderStreams := render.UsesStreamShortcut(folderTemplate)
-	if selection.Folder && unit.titlePath != filepath.Clean(unit.categoryRoot) && folderStreams {
+	if selection.Folder && unit.titlePath != filepath.Clean(unit.boundary) && folderStreams {
 		return true
 	}
 	if selection.Season && unit.seasonPath != "" && unit.category.Templates.Season != "" {
@@ -441,7 +419,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 	invalid := make(map[int]bool)
 	reported := make(map[int]bool)
 	for _, unit := range candidates {
-		if unit.titlePath == filepath.Clean(unit.categoryRoot) || unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
+		if unit.titlePath == filepath.Clean(unit.boundary) || unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
 			continue
 		}
 		name, err := renderFolder(unit)
@@ -598,7 +576,7 @@ func (p *Planner) planUnits(ctx context.Context, candidates []*candidate, select
 		folderValue := ""
 		if selection.Folder && unit.folderName != "" {
 			folderValue = unit.folderName
-			if unit.titlePath != filepath.Clean(unit.categoryRoot) && unit.folderName != filepath.Base(unit.titlePath) {
+			if unit.titlePath != filepath.Clean(unit.boundary) && unit.folderName != filepath.Base(unit.titlePath) {
 				folderBase = unit.folderName
 			}
 		}
@@ -630,7 +608,7 @@ func folderOperations(candidates []*candidate, selection Selection) (seasons, ti
 			}
 			seasonOwners[unit.seasonPath][unit.id] = struct{}{}
 		}
-		if selection.Folder && unit.titlePath != filepath.Clean(unit.categoryRoot) && unit.folderName != "" && unit.folderName != filepath.Base(unit.titlePath) {
+		if selection.Folder && unit.titlePath != filepath.Clean(unit.boundary) && unit.folderName != "" && unit.folderName != filepath.Base(unit.titlePath) {
 			if titleOwners[unit.titlePath] == nil {
 				titleOwners[unit.titlePath] = make(map[int]struct{})
 			}

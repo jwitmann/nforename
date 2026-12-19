@@ -28,8 +28,8 @@ The non-negotiable rules are:
    comments, watched state, and identifiers remain intact.
 
 **Current status: Step 5 music-video file workflow.** The repository supports
-direct and configured batch movie/show workflows, movie/show folder operations,
-and file-focused music-video renaming with exact sidecars and companions.
+direct and batch movie/TV workflows, movie/TV folder operations, and
+file-focused music-video renaming with exact sidecars and companions.
 Category-owned extensions, probing, collision isolation, and dry-run are shared.
 The root `renametool` package exposes that surface to library callers as
 `Planner.PlanDirect`/`PlanBatch` returning an applyable `Plan`.
@@ -37,15 +37,13 @@ Standalone audio is out of scope; audio streams inside video media remain
 supported. Full revised-scope acceptance still requires final verification and
 read-only smoke evidence.
 
-**Target model (agreed 2026-12-19, not yet implemented):** rename-tool is a
-renamer, not a library manager. Kind comes from the mandatory NFO
-(`movie`/`tv`/`mv`); `tv` covers all episodics (TV and anime alike). Any explicit
-direct or batch path is accepted — configured roots are **not** a gate. They are
-only default scan targets for bare `--batch`. Category selection is by kind
-(one configured category per kind), and containment is bounded by the explicit
-input path rather than a configured library root. The sections below describe
-current behavior except where they repeat this target model; the root-gating
-rules in §5.4 and §9 are superseded by it.
+**Path and kind model (implemented 2026-12-19):** rename-tool is a renamer, not
+a library manager. Kind comes from the mandatory NFO (`movie`/`tv`/`mv`); `tv`
+covers all episodics (TV and anime alike). Any explicit direct or batch path is
+accepted — configured roots are **not** a gate. They are only default scan
+targets for bare `--batch`. Category selection is by kind (one configured
+category per kind), and containment is bounded by the explicit input path
+rather than a configured library root.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -161,9 +159,9 @@ paths are examples only; code contains no hardcoded library roots.
 ```
 
 Category names are user-defined and unique, and each supported kind may be
-configured at most once (one category per kind). `kind` selects behavior. Target
-model: kind is read from the mandatory NFO and selects the single category
-configured for that kind. Supported kinds:
+configured at most once (one category per kind). `kind` selects behavior. Kind
+is read from the mandatory NFO and selects the single category configured for
+that kind. Supported kinds:
 
 - `movie`: movie sidecar/container NFO and title-folder semantics;
 - `tv`: episodics — TV and anime alike; `tvshow.nfo` plus episode sidecars
@@ -255,9 +253,8 @@ must agree on its season number.
 
 ### 5.4 Direct file resolution
 
-`--file` accepts any path — no configured-root requirement (target model; the
-current code still gates direct inputs to configured roots). The NFO supplies
-the kind, which selects the category's templates/extensions.
+`--file` accepts any path; configured roots are not a gate. The NFO supplies the
+kind, which selects the category's templates/extensions.
 
 Accepted forms:
 
@@ -470,11 +467,10 @@ explicitly selected operations run. With none, `batch` config selects them.
 A selected operation whose category template is blank is a no-op. If every
 selected template is blank, the command succeeds with a no-action summary.
 
-An optional batch root is **any path** (target model): it is scanned directly,
-with containment bounded by that root. Configured roots are used only when
-`--batch` is given without a root argument. The previous rule — requiring the
-root to be configured or a descendant of one — is superseded; longest-root
-category selection is replaced by kind-from-NFO selection.
+An optional batch root is **any path**: it is scanned directly, with
+containment bounded by that root. Configured roots are used only when `--batch`
+is given without a root argument. Category selection is by kind from the
+mandatory NFO; configured roots are scan targets, not category gates.
 
 Usage/config errors exit 2. Successful complete/no-op runs exit 0. A run with
 any item/plan/apply failure exits 1 after reporting independent successful

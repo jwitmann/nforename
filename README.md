@@ -6,7 +6,7 @@ compatible NFO files**. It replaces tinyMediaManager's rename capability without
 TMM, Java, a license, a Kodi database, or any other metadata database.
 
 > **Status: Step 5 music-video file workflow.** The CLI supports direct and
-> configured batch movie/show renaming, movie/show folder operations, and exact
+> batch movie/TV renaming, movie/TV folder operations, and exact
 > sidecar-based music-video file/companion renaming. Category extensions,
 > probing, dry-run, and collision isolation are shared. Standalone audio is out
 > of scope; audio streams in video remain supported. See
@@ -20,8 +20,8 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 - **NFO is the only store.** No SQLite/Kodi database or persistent index.
 - **Independent templates.** Folder, season, and file templates are separately
   configurable; a blank template disables that operation.
-- **Batch and direct modes.** Batch scans configured roots; direct mode accepts
-  an NFO, media path, or basename.
+- **Batch and direct modes.** Batch scans configured roots by default or any
+  explicit path; direct mode accepts an NFO, media path, or basename anywhere.
 - **Immediate writes by default.** `--dry-run` performs all reads/planning and
   any needed ffprobe calls, but writes no NFOs and renames nothing.
 - **ffprobe media info.** Stream details are cached in Kodi's
@@ -42,7 +42,7 @@ TMM, Java, a license, a Kodi database, or any other metadata database.
 # Config-selected operations across all configured roots.
 rename-tool --batch
 
-# Explicit folder + season + file operations under one configured root.
+# Explicit folder + season + file operations under an explicit root.
 rename-tool --batch --folder --season --file /mnt/e/tvrip
 
 # Folder-only and file-only batches.
@@ -60,10 +60,10 @@ explicit operation flags override that selection. In batch mode `--file` is a
 boolean operation selector and the optional root is positional; without
 `--batch`, `--file` takes the direct input path.
 
-Target model (agreed, not yet implemented): any explicit direct or batch path
-is accepted — configured roots are only default scan targets for bare `--batch`,
-not a gate. Kind is read from the mandatory NFO: `movie`, `tv` (all episodics,
-TV and anime alike), or `mv`.
+Any explicit direct or batch path is accepted — configured roots are only
+default scan targets for bare `--batch`, not a gate. Kind is read from the
+mandatory NFO: `movie`, `tv` (all episodics, TV and anime alike), or `mv`; it
+selects the single configured category for that kind.
 
 ## Library usage
 

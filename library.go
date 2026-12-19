@@ -91,8 +91,9 @@ func (p *Planner) BatchDefaults() Selection {
 	return Selection{Folder: p.config.Batch.Folder, Season: p.config.Batch.Season, File: p.config.Batch.File}
 }
 
-// PlanBatch plans configured roots without writing. An empty root scans all
-// configured category roots; a non-empty root must belong to one category.
+// PlanBatch plans configured roots or an explicit path without writing. An
+// empty root scans all configured category roots; a non-empty root scans that
+// path directly, with configured roots used only as a fallback default.
 func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
 	if p == nil || p.config == nil {
 		return nil, nil, fmt.Errorf("uninitialized planner")

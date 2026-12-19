@@ -267,11 +267,12 @@ func TestRunBatchPlanFailureExitsOneLikeDirect(t *testing.T) {
 
 	_, configPath, _, _ := directCLIFixture(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--batch", "--config", configPath, t.TempDir()}, &stdout, &stderr); code != 1 {
-		t.Fatalf("outside root code = %d, want 1", code)
+	missing := filepath.Join(t.TempDir(), "missing")
+	if code := run([]string{"--batch", "--config", configPath, missing}, &stdout, &stderr); code != 1 {
+		t.Fatalf("missing batch root code = %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), "outside configured category roots") {
-		t.Errorf("stderr = %q, want path diagnostic", stderr.String())
+	if !strings.Contains(stderr.String(), "batch root") {
+		t.Errorf("stderr = %q, want batch root diagnostic", stderr.String())
 	}
 }
 
