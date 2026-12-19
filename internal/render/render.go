@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"rename-tool/internal/nfo"
 )
@@ -72,10 +73,27 @@ func RenderFolder(templateText string, values Values) (string, error) {
 	return render(templateText, templateText, values, true)
 }
 
+type parsedTemplate struct {
+	parts []templatePart
+	err   error
+}
+
+var templateCache sync.Map // map[string]parsedTemplate
+
+func parseTemplateCached(text string) ([]templatePart, error) {
+	if cached, ok := templateCache.Load(text); ok {
+		parsed := cached.(parsedTemplate)
+		return parsed.parts, parsed.err
+	}
+	parts, err := parseTemplate(text)
+	templateCache.Store(text, parsedTemplate{parts: parts, err: err})
+	return parts, err
+}
+
 // UsesFolderAlias reports whether the template references the folder alias in
 // any parser-accepted form, including whitespace-padded expressions.
 func UsesFolderAlias(templateText string) bool {
-	parts, err := parseTemplate(templateText)
+	parts, err := parseTemplateCached(templateText)
 	if err != nil {
 		return false
 	}
@@ -94,7 +112,7 @@ func UsesFolderAlias(templateText string) bool {
 // UsesStreamShortcut reports whether the template references a stream shortcut
 // (video, audio, or subtitle) in any parser-accepted form.
 func UsesStreamShortcut(templateText string) bool {
-	parts, err := parseTemplate(templateText)
+	parts, err := parseTemplateCached(templateText)
 	if err != nil {
 		return false
 	}
@@ -111,7 +129,7 @@ func UsesStreamShortcut(templateText string) bool {
 }
 
 func render(templateText, folderTemplate string, values Values, inFolder bool) (string, error) {
-	parts, err := parseTemplate(templateText)
+	parts, err := parseTemplateCached(templateText)
 	if err != nil {
 		return "", fmt.Errorf("parse template: %w", err)
 	}

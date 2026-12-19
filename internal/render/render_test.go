@@ -323,6 +323,22 @@ func TestFmtErrorMarkerRecognition(t *testing.T) {
 	}
 }
 
+func TestParseTemplateCachedReusesParsedParts(t *testing.T) {
+	t.Parallel()
+
+	first, err := parseTemplateCached("${movie.title}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := parseTemplateCached("${movie.title}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) == 0 || len(second) == 0 || &first[0] != &second[0] {
+		t.Fatal("parseTemplateCached did not reuse parsed template")
+	}
+}
+
 func mustDocument(t *testing.T, input string) *nfo.Document {
 	t.Helper()
 	doc, err := nfo.Parse([]byte(input))

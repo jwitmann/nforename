@@ -5,7 +5,9 @@ package cleanup
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -25,9 +27,50 @@ type Cleaner struct {
 	asciiFolding     bool
 }
 
-// New compiles cleanup rules. JSON loading normally performs the same RE2
-// validation; repeating it here keeps the primitive safe for library callers.
+var cleanerCache sync.Map // map[string]*Cleaner or error
+
+// New compiles cleanup rules, reusing immutable cleaners for identical rule
+// sets. JSON loading normally performs the same RE2 validation; repeating it
+// here keeps the primitive safe for library callers.
 func New(rules config.CleanupRules) (*Cleaner, error) {
+	key := cleanerKey(rules)
+	if cached, ok := cleanerCache.Load(key); ok {
+		if err, failed := cached.(error); failed {
+			return nil, err
+		}
+		return cached.(*Cleaner), nil
+	}
+	cleaner, err := compileCleaner(rules)
+	if err != nil {
+		cleanerCache.Store(key, err)
+		return nil, err
+	}
+	cleanerCache.Store(key, cleaner)
+	return cleaner, nil
+}
+
+func cleanerKey(rules config.CleanupRules) string {
+	var key strings.Builder
+	write := func(value string) {
+		key.WriteString(strconv.Itoa(len(value)))
+		key.WriteByte(':')
+		key.WriteString(value)
+	}
+	write(rules.SpaceReplacement)
+	write(rules.ColonReplacement)
+	if rules.ASCIIFolding {
+		key.WriteByte('1')
+	} else {
+		key.WriteByte('0')
+	}
+	for _, replacement := range rules.Replace {
+		write(replacement.Pattern)
+		write(replacement.With)
+	}
+	return key.String()
+}
+
+func compileCleaner(rules config.CleanupRules) (*Cleaner, error) {
 	cleaner := &Cleaner{
 		replacements:     make([]compiledReplacement, 0, len(rules.Replace)),
 		spaceReplacement: rules.SpaceReplacement,

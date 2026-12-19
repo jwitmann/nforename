@@ -119,6 +119,33 @@ func TestValidateComponentRejectsOverlongValue(t *testing.T) {
 	}
 }
 
+func TestNewReusesIdenticalCleaner(t *testing.T) {
+	t.Parallel()
+
+	rules := config.CleanupRules{
+		Replace:      []config.Replacement{{Pattern: `\s+`, With: "."}},
+		ASCIIFolding: true,
+	}
+	first, err := New(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := New(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("New recompiled an identical immutable cleaner")
+	}
+	invalid := config.CleanupRules{Replace: []config.Replacement{{Pattern: "("}}}
+	if _, err := New(invalid); err == nil {
+		t.Fatal("New accepted invalid pattern")
+	}
+	if _, err := New(invalid); err == nil {
+		t.Fatal("cached invalid cleanup rules lost their error")
+	}
+}
+
 func TestCleanupCanMakeAnUnsafeResult(t *testing.T) {
 	t.Parallel()
 
