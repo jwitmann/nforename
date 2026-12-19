@@ -521,14 +521,20 @@ func scanDirective(source string, percent int) (scannedDirective, error) {
 	return directive, nil
 }
 
+const maxFormatterNumber = 1024
+
 func scanDirectiveNumber(source string, start int, name string) (int, error) {
 	end := start
 	for end < len(source) && source[end] >= '0' && source[end] <= '9' {
 		end++
 	}
 	if end > start {
-		if _, err := strconv.ParseUint(source[start:end], 10, 0); err != nil {
+		value, err := strconv.ParseUint(source[start:end], 10, 64)
+		if err != nil {
 			return 0, fmt.Errorf("formatter %q has invalid %s: %w", source, name, err)
+		}
+		if value > maxFormatterNumber {
+			return 0, fmt.Errorf("formatter %q %s %d exceeds maximum %d", source, name, value, maxFormatterNumber)
 		}
 	}
 	return end, nil

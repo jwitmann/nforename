@@ -63,6 +63,18 @@ func TestCommandProbeReportsProcessFailure(t *testing.T) {
 	}
 }
 
+func TestCommandProbeRejectsOversizedOutput(t *testing.T) {
+	t.Parallel()
+
+	command, err := NewCommand(helperCommand("oversized"), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := command.Probe(context.Background(), "synthetic.mkv"); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("Probe error = %v, want bounded-output error", err)
+	}
+}
+
 func TestCommandProbeReportsMissingExecutable(t *testing.T) {
 	t.Parallel()
 
@@ -173,6 +185,11 @@ func TestCommandHelperProcess(t *testing.T) {
 		os.Exit(0)
 	case "trailing":
 		if _, err := fmt.Fprint(os.Stdout, `{}`+`{}`); err != nil {
+			os.Exit(8)
+		}
+		os.Exit(0)
+	case "oversized":
+		if _, err := os.Stdout.Write(make([]byte, maxProbeOutputBytes+1)); err != nil {
 			os.Exit(8)
 		}
 		os.Exit(0)

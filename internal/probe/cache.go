@@ -65,6 +65,9 @@ func (c *Cache) Update(
 	policy string,
 ) (RefreshResult, error) {
 	var result RefreshResult
+	if ctx == nil {
+		return result, fmt.Errorf("update streamdetails: nil context")
+	}
 	if c == nil {
 		return result, fmt.Errorf("update streamdetails: nil cache")
 	}

@@ -31,16 +31,24 @@ type Selection = renamer.Selection
 const DefaultConfigPath = config.DefaultPath
 
 // Plan is a planned direct or combined batch operation set. Operations are
-// final user-visible actions; Apply executes them in planner order.
+// exposed as a copy; Apply executes the immutable plan in planner order.
 type Plan struct {
-	Operations []renamer.Operation
+	operations []renamer.Operation
 
 	apply   func() (renamer.ApplyResult, error)
 	applied atomic.Bool
 }
 
+// Operations returns a copy of the planned user-visible operations.
+func (p *Plan) Operations() []renamer.Operation {
+	if p == nil {
+		return nil
+	}
+	return append([]renamer.Operation(nil), p.operations...)
+}
+
 // Apply executes the plan once and reports completed operations. A Plan is
-// single-use; a second Apply returns an error.
+// single-use even when Apply fails partway; create a new Plan to retry.
 func (p *Plan) Apply() (renamer.ApplyResult, error) {
 	if p == nil || p.apply == nil {
 		return renamer.ApplyResult{}, fmt.Errorf("uninitialized plan")
@@ -75,6 +83,9 @@ func (p *Planner) PlanDirect(ctx context.Context, input string) (*Plan, error) {
 	if p == nil || p.config == nil {
 		return nil, fmt.Errorf("uninitialized planner")
 	}
+	if ctx == nil {
+		return nil, fmt.Errorf("plan direct requires a non-nil context")
+	}
 	planned, err := (&direct.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, input)
 	if err != nil {
 		return nil, err
@@ -98,6 +109,9 @@ func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selectio
 	if p == nil || p.config == nil {
 		return nil, nil, fmt.Errorf("uninitialized planner")
 	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("plan batch requires a non-nil context")
+	}
 	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, root, batch.Selection(selection))
 	if err != nil {
 		return nil, nil, err
@@ -109,7 +123,7 @@ func wrapPlan(planned *direct.Plan) *Plan {
 	if planned == nil {
 		return nil
 	}
-	return &Plan{Operations: append([]renamer.Operation(nil), planned.Core.Operations...), apply: planned.Apply}
+	return &Plan{operations: append([]renamer.Operation(nil), planned.Core.Operations...), apply: planned.Apply}
 }
 
 func isNilValue(value any) bool {

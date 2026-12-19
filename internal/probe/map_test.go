@@ -103,6 +103,7 @@ func TestStreamDetailsXMLAspectRoundingAndFallback(t *testing.T) {
 		{name: "square pixel fallback", sample: "1:1", width: 1920, height: 1080, want: "1.78"},
 		{name: "sample aspect arithmetic", sample: "16:15", width: 720, height: 576, want: "1.33"},
 		{name: "missing sample defaults to square", width: 4, height: 3, want: "1.33"},
+		{name: "unavailable sample defaults to square", sample: "N/A", width: 4, height: 3, want: "1.33"},
 		{name: "invalid display uses fallback", display: "0:0", sample: "1:1", width: 4, height: 3, want: "1.33"},
 		{name: "unavailable stays empty", display: "invalid", sample: "0:0", width: 0, height: 0, want: ""},
 	} {

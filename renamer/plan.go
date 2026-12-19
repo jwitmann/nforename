@@ -18,9 +18,9 @@ type Operation struct {
 	NewPath string
 }
 
-// Plan is the complete ordered set of user-visible operations for one media
-// unit or a combined batch. Internal collision-breaking temporary names are not
-// separate actions.
+// Plan is the leaf ordered list of user-visible operations shared by the
+// internal planners. The public renametool.Plan wraps this list with
+// immutable snapshot access and single-use Apply.
 type Plan struct {
 	Operations []Operation
 }

@@ -138,11 +138,9 @@ func videoAspect(stream renamer.ProbeStream) string {
 	}
 	sampleAspect := 1.0
 	if strings.TrimSpace(stream.SampleAspectRatio) != "" {
-		parsed, ok := parseRatio(stream.SampleAspectRatio)
-		if !ok {
-			return ""
+		if parsed, ok := parseRatio(stream.SampleAspectRatio); ok {
+			sampleAspect = parsed
 		}
-		sampleAspect = parsed
 	}
 	return formatAspect(float64(stream.Width) / float64(stream.Height) * sampleAspect)
 }

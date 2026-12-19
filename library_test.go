@@ -27,8 +27,8 @@ func TestPlannerDirectPlanThenApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlanDirect: %v", err)
 	}
-	if len(plan.Operations) != 2 {
-		t.Fatalf("operations = %+v, want media and NFO renames", plan.Operations)
+	if len(plan.Operations()) != 2 {
+		t.Fatalf("operations = %+v, want media and NFO renames", plan.Operations())
 	}
 	if _, err := os.Stat(filepath.Join(root, "New.mkv")); !os.IsNotExist(err) {
 		t.Fatal("planning renamed media before Apply")
@@ -44,6 +44,34 @@ func TestPlannerDirectPlanThenApply(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			t.Errorf("expected %s after Apply: %v", name, err)
 		}
+	}
+}
+
+func TestPlannerOperationsSnapshotIsImmutable(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLibraryFile(t, root, "Old.nfo", `<movie><title>New</title></movie>`)
+	mediaPath := writeLibraryFile(t, root, "Old.mkv", "media")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planner.PlanDirect(context.Background(), mediaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := plan.Operations()
+	snapshot := plan.Operations()
+	snapshot[0].NewPath = filepath.Join(root, "tampered.mkv")
+	if got := plan.Operations()[0]; got != original[0] {
+		t.Fatalf("operations snapshot mutation leaked: %+v, want %+v", got, original[0])
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "New.mkv")); err != nil {
+		t.Errorf("Apply used mutated snapshot instead of immutable plan: %v", err)
 	}
 }
 
@@ -66,8 +94,8 @@ func TestPlannerBatchPlanThenApply(t *testing.T) {
 	if len(diagnostics) != 0 {
 		t.Fatalf("diagnostics = %+v, want none", diagnostics)
 	}
-	if len(plan.Operations) != 1 {
-		t.Fatalf("operations = %+v, want media rename only (movie.nfo stays fixed)", plan.Operations)
+	if len(plan.Operations()) != 1 {
+		t.Fatalf("operations = %+v, want media rename only (movie.nfo stays fixed)", plan.Operations())
 	}
 	if _, err := os.Stat(filepath.Join(root, "New.mkv")); !os.IsNotExist(err) {
 		t.Fatal("planning renamed media before Apply")
@@ -115,8 +143,8 @@ func TestPlannerCustomProberMissingRefresh(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("custom prober calls = %d, want 1", calls)
 	}
-	if len(plan.Operations) != 3 || plan.Operations[0].Kind != renamer.OperationNFOUpdate {
-		t.Fatalf("operations = %+v, want NFO update then renames", plan.Operations)
+	if len(plan.Operations()) != 3 || plan.Operations()[0].Kind != renamer.OperationNFOUpdate {
+		t.Fatalf("operations = %+v, want NFO update then renames", plan.Operations())
 	}
 	if _, err := plan.Apply(); err != nil {
 		t.Fatal(err)
@@ -208,6 +236,28 @@ func TestPlannerGuardsAndSingleUseApply(t *testing.T) {
 	}
 }
 
+func TestPlannerRejectsNilContext(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLibraryFile(t, root, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeLibraryFile(t, root, "Old.mkv", "media")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planner.PlanDirect(missingPlanContext(), filepath.Join(root, "Old.mkv")); err == nil || !strings.Contains(err.Error(), "context") {
+		t.Fatalf("PlanDirect nil context error = %v, want context error", err)
+	}
+	if _, _, err := planner.PlanBatch(missingPlanContext(), "", Selection{File: true}); err == nil || !strings.Contains(err.Error(), "context") {
+		t.Fatalf("PlanBatch nil context error = %v, want context error", err)
+	}
+}
+
+func missingPlanContext() context.Context {
+	return nil
+}
+
 func TestPlannerBatchDefaultsAndExplicitSelection(t *testing.T) {
 	t.Parallel()
 
@@ -226,15 +276,15 @@ func TestPlannerBatchDefaultsAndExplicitSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(noOpsDiagnostics) != 0 || len(noOps.Operations) != 0 {
-		t.Fatalf("zero selection diagnostics/operations = %+v/%+v, want no operations", noOpsDiagnostics, noOps.Operations)
+	if len(noOpsDiagnostics) != 0 || len(noOps.Operations()) != 0 {
+		t.Fatalf("zero selection diagnostics/operations = %+v/%+v, want no operations", noOpsDiagnostics, noOps.Operations())
 	}
 	plan, diagnostics, err := planner.PlanBatch(context.Background(), "", defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(diagnostics) != 0 || len(plan.Operations) == 0 {
-		t.Fatalf("default selection diagnostics/operations = %+v/%+v, want config defaults to plan work", diagnostics, plan.Operations)
+	if len(diagnostics) != 0 || len(plan.Operations()) == 0 {
+		t.Fatalf("default selection diagnostics/operations = %+v/%+v, want config defaults to plan work", diagnostics, plan.Operations())
 	}
 	if _, err := plan.Apply(); err != nil {
 		t.Fatal(err)

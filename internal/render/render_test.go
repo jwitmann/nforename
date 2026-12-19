@@ -288,6 +288,8 @@ func TestRenderRejectsInvalidFormattersAndValues(t *testing.T) {
 		`${movie.year, "%"}`,
 		`${movie.year, "%*d"}`,
 		`${movie.year, "%999999999999999999999999d"}`,
+		`${movie.year, "%1025d"}`,
+		`${movie.title, "%.1025s"}`,
 		`${movie.huge, "%d"}`,
 		`${movie.title, "%s %s"}`,
 	} {

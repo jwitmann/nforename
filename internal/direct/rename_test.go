@@ -179,6 +179,26 @@ func TestRenamePlanRejectsChangedSourceAndLateTarget(t *testing.T) {
 	})
 }
 
+func TestFindRenameCollisionsPreservesCallerIndexes(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	first := writeDirectFile(t, directory, "first", "1")
+	second := writeDirectFile(t, directory, "second", "2")
+	target := filepath.Join(directory, "target")
+	collisions, err := FindRenameCollisions([]RenamePath{
+		{Source: first, Target: first},
+		{Source: first, Target: target},
+		{Source: second, Target: target},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(collisions) != 1 || len(collisions[0].Operations) != 2 || collisions[0].Operations[0] != 1 || collisions[0].Operations[1] != 2 {
+		t.Fatalf("collisions = %+v, want caller indexes [1 2]", collisions)
+	}
+}
+
 func readDirectFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

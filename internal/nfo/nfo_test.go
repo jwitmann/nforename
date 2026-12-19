@@ -277,6 +277,32 @@ func TestSaveAtomicRejectsSourceChangedAfterRead(t *testing.T) {
 	}
 }
 
+func TestSaveAtomicSupportsMaxLengthBasename(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	name := strings.Repeat("a", 251) + ".nfo"
+	path := filepath.Join(directory, name)
+	original := `<movie><title>Long name</title></movie>`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Skipf("filesystem cannot create max-length NFO name: %v", err)
+	}
+	doc, err := ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.SaveAtomic(path); err != nil {
+		t.Fatalf("SaveAtomic long basename: %v", err)
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != name {
+		t.Errorf("directory entries after long-name save = %v, want only destination", entries)
+	}
+}
+
 func TestSaveAtomicRejectsReplacedSymlinkWithoutTouchingTarget(t *testing.T) {
 	t.Parallel()
 

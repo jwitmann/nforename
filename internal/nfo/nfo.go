@@ -279,7 +279,7 @@ func (d *Document) SaveAtomic(path string) (returnErr error) {
 		return err
 	}
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".rename-tool-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary NFO beside %s: %w", path, err)
 	}

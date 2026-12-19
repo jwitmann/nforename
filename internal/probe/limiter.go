@@ -32,6 +32,9 @@ func NewLimiter(prober renamer.Prober, workers int64) (*Limiter, error) {
 // Probe acquires one worker slot and delegates to the wrapped prober.
 func (l *Limiter) Probe(ctx context.Context, mediaPath string) (renamer.ProbeResult, error) {
 	var result renamer.ProbeResult
+	if ctx == nil {
+		return result, fmt.Errorf("probe worker limiter requires a non-nil context")
+	}
 	if l == nil || l.prober == nil {
 		return result, fmt.Errorf("probe worker limiter is uninitialized")
 	}

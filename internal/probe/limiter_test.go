@@ -80,6 +80,24 @@ func TestLimiterCancellationWhileWaiting(t *testing.T) {
 	waitDone(t, &wait)
 }
 
+func TestLimiterRejectsNilContext(t *testing.T) {
+	t.Parallel()
+
+	limiter, err := NewLimiter(proberFunc(func(context.Context, string) (renamer.ProbeResult, error) {
+		return renamer.ProbeResult{}, nil
+	}), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := limiter.Probe(nilProbeContext(), "synthetic.mkv"); err == nil {
+		t.Fatal("Limiter.Probe accepted a nil context")
+	}
+}
+
+func nilProbeContext() context.Context {
+	return nil
+}
+
 func TestNewLimiterValidatesSettings(t *testing.T) {
 	t.Parallel()
 

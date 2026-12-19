@@ -196,6 +196,12 @@ companion list. Other companions are opt-in by suffix:
 - unrelated files and prefix lookalikes are untouched;
 - no file is deleted or treated as unwanted cleanup.
 
+Companion prefix and suffix matching is case-sensitive. A non-empty middle
+token is accepted only as one `.`-prefixed token with no additional dots
+(for example `.en` in `Movie.old.en.srt`); multi-token middles such as
+`Movie.old.en.forced.srt` are not matched unless a longer configured suffix
+covers them.
+
 The original media extension is preserved. Templates generate the basename,
 not the extension.
 
@@ -208,6 +214,9 @@ symlinks. A physical file is processed once even if roots overlap. Missing NFO
 is a skip with a path diagnostic in batch mode and an error in direct mode.
 Malformed XML or multiple equally valid associations is an error, never a
 reason to parse the filename for identity or numbering.
+
+Media/basename resolution and batch discovery expect the exact lowercase `.nfo`
+sidecar name; an explicitly supplied NFO path is used as given.
 
 Every template value comes from the associated NFO context or a documented
 computed alias. The existing filename is input for locating a same-basename
@@ -261,8 +270,8 @@ Accepted forms:
 - an NFO path: use that exact NFO and find exactly one same-basename media file
   with a configured extension;
 - a media path: use that exact file and its same-basename NFO;
-- a basename without extension: resolve the same-basename NFO and exactly one
-  configured media extension.
+- a basename without extension, or a dotted basename whose `<path>.nfo` exists:
+  resolve that NFO and exactly one configured media extension.
 
 Zero or multiple media matches are errors. A direct `tvshow.nfo` has no
 same-basename media and is rejected with guidance to use `--batch` on the show
@@ -472,10 +481,12 @@ containment bounded by that root. Configured roots are used only when `--batch`
 is given without a root argument. Category selection is by kind from the
 mandatory NFO; configured roots are scan targets, not category gates.
 
-Usage/config errors exit 2. Successful complete/no-op runs exit 0. A run with
-any item/plan/apply failure exits 1 after reporting independent successful
-items. Output lists NFO updates, renames, skips, and errors with old/new paths;
-it never dumps metadata or credentials.
+Usage/config errors exit 2. Successful complete/no-op runs exit 0. A batch run
+containing only skip diagnostics also exits 0; stdout reports `no actions` and
+stderr lists the skipped paths. A run with any item/plan/apply error exits 1
+after reporting independent successful items. Output lists NFO updates,
+renames, skips, and errors with old/new paths; it never dumps metadata or
+credentials.
 
 ## 10. Planning, collisions, and apply
 

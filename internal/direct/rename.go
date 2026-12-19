@@ -10,10 +10,11 @@ import (
 )
 
 type fileRename struct {
-	source    string
-	target    string
-	operation int
-	directory bool
+	source     string
+	target     string
+	operation  int
+	directory  bool
+	inputIndex int
 }
 
 type fileState struct {
@@ -42,8 +43,8 @@ type RenameCollision struct {
 // FindRenameCollisions exposes the same source/target validation used by apply.
 func FindRenameCollisions(input []RenamePath) ([]RenameCollision, error) {
 	renames := make([]fileRename, 0, len(input))
-	for _, rename := range input {
-		renames = append(renames, fileRename{source: rename.Source, target: rename.Target, directory: rename.Directory})
+	for i, rename := range input {
+		renames = append(renames, fileRename{source: rename.Source, target: rename.Target, directory: rename.Directory, inputIndex: i})
 	}
 	work, sources, collisions, err := prepareRenameSources(renames)
 	if err != nil {
@@ -53,7 +54,11 @@ func FindRenameCollisions(input []RenamePath) ([]RenameCollision, error) {
 }
 
 func planRenames(input []fileRename) (*renamePlan, error) {
-	work, sources, collisions, err := prepareRenameSources(input)
+	renames := append([]fileRename(nil), input...)
+	for i := range renames {
+		renames[i].inputIndex = i
+	}
+	work, sources, collisions, err := prepareRenameSources(renames)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +98,9 @@ func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileStat
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("rename source: %w", err)
 		}
-		for i, existing := range work {
+		for _, existing := range work {
 			if existing.source == rename.source || os.SameFile(sources[existing.source].info, info) {
-				collisions = append(collisions, RenameCollision{Operations: []int{i, len(work)}, Reason: "duplicate rename source " + rename.source})
+				collisions = append(collisions, RenameCollision{Operations: []int{existing.inputIndex, rename.inputIndex}, Reason: "duplicate rename source " + rename.source})
 			}
 		}
 		sources[rename.source] = fileState{info: info, directory: rename.directory}
@@ -107,16 +112,16 @@ func prepareRenameSources(input []fileRename) ([]fileRename, map[string]fileStat
 func targetCollisions(work []fileRename, sources map[string]fileState) []RenameCollision {
 	var collisions []RenameCollision
 	targetOwners := make(map[string]int, len(work))
-	for i, rename := range work {
+	for _, rename := range work {
 		key := strings.ToLower(rename.target)
 		if owner, exists := targetOwners[key]; exists {
-			collisions = append(collisions, RenameCollision{Operations: []int{owner, i}, Reason: "rename sources target the same case-insensitive path " + rename.target})
+			collisions = append(collisions, RenameCollision{Operations: []int{owner, rename.inputIndex}, Reason: "rename sources target the same case-insensitive path " + rename.target})
 		}
-		targetOwners[key] = i
+		targetOwners[key] = rename.inputIndex
 	}
-	for i, rename := range work {
+	for _, rename := range work {
 		if err := validatePlannedTarget(rename, sources); err != nil {
-			collisions = append(collisions, RenameCollision{Operations: []int{i}, Reason: err.Error()})
+			collisions = append(collisions, RenameCollision{Operations: []int{rename.inputIndex}, Reason: err.Error()})
 		}
 	}
 	return collisions

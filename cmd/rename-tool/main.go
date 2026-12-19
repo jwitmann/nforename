@@ -126,7 +126,7 @@ func parseArgs(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) (in
 
 func executePlan(plan *renametool.Plan, dryRun bool, stdout, stderr io.Writer) int {
 	if dryRun {
-		if err := writeOperations(stdout, plan.Operations, true); err != nil {
+		if err := writeOperations(stdout, plan.Operations(), true); err != nil {
 			return 1
 		}
 		return 0

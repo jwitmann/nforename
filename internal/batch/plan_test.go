@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"rename-tool/internal/config"
 	"rename-tool/internal/probe"
@@ -292,6 +293,62 @@ func TestBatchProbesBeforeFolderRenderingOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(library, "Example.1080", "Example.1080.mkv")); err != nil {
 		t.Errorf("folder/file names did not use probed values: %v", err)
+	}
+}
+
+func TestBatchProbesRespectWorkerCapConcurrently(t *testing.T) {
+	t.Parallel()
+
+	library := t.TempDir()
+	for _, stem := range []string{"A", "B", "C"} {
+		writeBatchFile(t, library, stem+".nfo", `<movie><title>`+stem+`</title></movie>`)
+		writeBatchFile(t, library, stem+".mkv", "media")
+	}
+	cfg := batchConfig(library, config.KindMovie, "", "", `${movie.title}.${video.height}`)
+	cfg.Probe.Refresh = config.RefreshMissing
+	cfg.Probe.Workers = 2
+	started := make(chan struct{}, 3)
+	release := make(chan struct{})
+	cache := &probe.Cache{Prober: batchProberFunc(func(ctx context.Context, _ string) (renamer.ProbeResult, error) {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return renamer.ProbeResult{Streams: []renamer.ProbeStream{{CodecType: "video", Height: 720}}}, nil
+		case <-ctx.Done():
+			return renamer.ProbeResult{}, ctx.Err()
+		}
+	})}
+	planner := Planner{Config: cfg, Cache: cache}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	type planResult struct {
+		plan *Plan
+		err  error
+	}
+	done := make(chan planResult, 1)
+	go func() {
+		plan, err := planner.Plan(ctx, "", Selection{File: true})
+		done <- planResult{plan: plan, err: err}
+	}()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("planners did not start two probes concurrently")
+		}
+	}
+	select {
+	case <-started:
+		t.Fatal("more than configured workers started probing")
+	default:
+	}
+	close(release)
+	result := <-done
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	if len(result.plan.Diagnostics) != 0 || len(result.plan.UnitPlan.Core.Operations) != 9 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want three probed units", result.plan.Diagnostics, result.plan.UnitPlan.Core.Operations)
 	}
 }
 

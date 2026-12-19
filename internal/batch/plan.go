@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"rename-tool/internal/cleanup"
 	"rename-tool/internal/config"
@@ -370,12 +371,18 @@ func existingSeason(showRoot, mediaDirectory string) string {
 	return filepath.Join(showRoot, first)
 }
 
-// probeUnits refreshes streamdetails before folder/season rendering when those
-// selected templates read stream shortcuts, so batch names use the same probed
-// values as direct mode. Unit planning reuses these results without re-probing.
+type probeOutcome struct {
+	result probe.RefreshResult
+	err    error
+}
+
+// probeUnits refreshes streamdetails before folder/season/file rendering, with
+// configured worker concurrency. Unit planning reuses these results without
+// re-probing.
 func (p *Planner) probeUnits(ctx context.Context, candidates []*candidate, selection Selection, diagnostics *[]renamer.Diagnostic) {
-	for _, unit := range candidates {
-		if !unit.included || !folderOrSeasonNeedsProbe(unit, selection) {
+	var indices []int
+	for i, unit := range candidates {
+		if !unit.included || !unitNeedsProbe(unit, selection) {
 			continue
 		}
 		if p.Cache == nil {
@@ -383,14 +390,59 @@ func (p *Planner) probeUnits(ctx context.Context, candidates []*candidate, selec
 			unit.included = false
 			continue
 		}
-		result, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
-		if err != nil {
-			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: err.Error()})
+		indices = append(indices, i)
+	}
+	if len(indices) == 0 {
+		return
+	}
+	outcomes := make([]probeOutcome, len(candidates))
+	jobs := make(chan int, len(indices))
+	for _, index := range indices {
+		jobs <- index
+	}
+	close(jobs)
+	workers := probeWorkers(p.Config.Probe.Workers, len(indices))
+	var wait sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for index := range jobs {
+				unit := candidates[index]
+				result, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
+				outcomes[index] = probeOutcome{result: result, err: err}
+			}
+		}()
+	}
+	wait.Wait()
+	for _, index := range indices {
+		unit := candidates[index]
+		outcome := outcomes[index]
+		if outcome.err != nil {
+			*diagnostics = append(*diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.mediaPath, Message: outcome.err.Error()})
 			unit.included = false
 			continue
 		}
+		result := outcome.result
 		unit.refresh = &result
 	}
+}
+
+func unitNeedsProbe(unit *candidate, selection Selection) bool {
+	if selection.File && unit.category.Templates.File != "" {
+		return true
+	}
+	return folderOrSeasonNeedsProbe(unit, selection)
+}
+
+func probeWorkers(configured int64, count int) int {
+	if configured >= int64(count) {
+		return count
+	}
+	if configured < 1 {
+		return 1
+	}
+	return int(configured)
 }
 
 func folderOrSeasonNeedsProbe(unit *candidate, selection Selection) bool {

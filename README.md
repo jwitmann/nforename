@@ -65,6 +65,10 @@ default scan targets for bare `--batch`, not a gate. Kind is read from the
 mandatory NFO: `movie`, `tv` (all episodics, TV and anime alike), or `mv`; it
 selects the single configured category for that kind.
 
+Skips and errors go to stderr. Complete, no-op, and skip-only batch runs exit 0
+(skip-only output reports `no actions`); item/plan/apply errors exit 1; usage
+and configuration errors exit 2.
+
 ## Library usage
 
 The root `renametool` package wraps the internal planners. Planning writes
@@ -79,6 +83,9 @@ result, err := plan.Apply()
 Pass a custom `renamer.Prober` instead of `nil` to supply probing yourself;
 otherwise the configured ffprobe command is used (unless probe refresh is
 `never`, in which case no prober is built).
+
+`plan.Operations()` returns a copy of the planned actions for inspection.
+`Apply` is single-use, even after a partial failure; create a new plan to retry.
 
 For batch use `planner.PlanBatch(ctx, root, selection)`; `planner.BatchDefaults()`
 returns the configured default selection, and a zero `Selection` runs no
