@@ -119,6 +119,17 @@ func TestPlanRenamesRejectsCollisions(t *testing.T) {
 			t.Error("collision changed target")
 		}
 	})
+	t.Run("duplicate source", func(t *testing.T) {
+		directory := t.TempDir()
+		source := writeDirectFile(t, directory, "source", "source")
+		_, err := planRenames([]fileRename{
+			{source: source, target: filepath.Join(directory, "first")},
+			{source: source, target: filepath.Join(directory, "second")},
+		})
+		if err == nil || !strings.Contains(err.Error(), "duplicate rename source") {
+			t.Fatalf("planRenames error = %v, want duplicate source collision", err)
+		}
+	})
 	t.Run("case insensitive duplicate targets", func(t *testing.T) {
 		directory := t.TempDir()
 		first := writeDirectFile(t, directory, "first", "1")

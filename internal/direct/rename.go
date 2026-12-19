@@ -88,6 +88,7 @@ func planRenamesWithCache(input []fileRename, cache *fsstate.Cache) (*renamePlan
 
 func prepareRenameSources(input []fileRename, cache *fsstate.Cache) ([]fileRename, map[string]fileState, []RenameCollision, error) {
 	sources := make(map[string]fileState)
+	byIdentity := make(map[string][]int)
 	var work []fileRename
 	var collisions []RenameCollision
 	for _, rename := range input {
@@ -114,9 +115,17 @@ func prepareRenameSources(input []fileRename, cache *fsstate.Cache) ([]fileRenam
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("rename source: %w", err)
 		}
-		for _, existing := range work {
-			if existing.source == rename.source || os.SameFile(sources[existing.source].info, info) {
+		if identity, ok := fsstate.Identity(info); ok {
+			for _, existingIndex := range byIdentity[identity] {
+				existing := work[existingIndex]
 				collisions = append(collisions, RenameCollision{Operations: []int{existing.inputIndex, rename.inputIndex}, Reason: "duplicate rename source " + rename.source})
+			}
+			byIdentity[identity] = append(byIdentity[identity], len(work))
+		} else {
+			for _, existing := range work {
+				if existing.source == rename.source || os.SameFile(sources[existing.source].info, info) {
+					collisions = append(collisions, RenameCollision{Operations: []int{existing.inputIndex, rename.inputIndex}, Reason: "duplicate rename source " + rename.source})
+				}
 			}
 		}
 		sources[rename.source] = fileState{info: info, directory: rename.directory}
@@ -185,14 +194,22 @@ func orderRenameSteps(work []fileRename) ([]fileRename, error) {
 	}
 
 	pending := append([]fileRename(nil), work...)
+	blocked := make(map[string]int, len(pending))
+	for _, rename := range pending {
+		blocked[strings.ToLower(rename.source)]++
+	}
 	for len(pending) != 0 {
 		progressed := false
 		for i, rename := range pending {
-			if renameTargetBlocked(rename.target, pending) {
+			if blocked[strings.ToLower(rename.target)] > 0 {
 				continue
 			}
 			steps = append(steps, rename)
 			pending = append(pending[:i], pending[i+1:]...)
+			key := strings.ToLower(rename.source)
+			if blocked[key]--; blocked[key] == 0 {
+				delete(blocked, key)
+			}
 			progressed = true
 			break
 		}
@@ -208,12 +225,16 @@ func renameDependencies(work []fileRename) []int {
 	for i := range next {
 		next[i] = -1
 	}
+	sourceIndex := make(map[string]int, len(work))
 	for i, rename := range work {
-		for j, source := range work {
-			if strings.EqualFold(rename.target, source.source) {
-				next[i] = j
-				break
-			}
+		key := strings.ToLower(rename.source)
+		if _, exists := sourceIndex[key]; !exists {
+			sourceIndex[key] = i
+		}
+	}
+	for i, rename := range work {
+		if j, exists := sourceIndex[strings.ToLower(rename.target)]; exists {
+			next[i] = j
 		}
 	}
 	return next
@@ -240,15 +261,6 @@ func findRenameCycle(next []int) int {
 		}
 	}
 	return -1
-}
-
-func renameTargetBlocked(target string, pending []fileRename) bool {
-	for _, rename := range pending {
-		if strings.EqualFold(target, rename.source) {
-			return true
-		}
-	}
-	return false
 }
 
 func unusedTemporaryName(source string, used map[string]struct{}, counter *int) (string, error) {
