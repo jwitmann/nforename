@@ -1,135 +1,162 @@
 # nforename
 
-`nforename` is a standalone Go CLI and importable Go library that renames
-media files, title folders, and existing season folders from **existing Kodi-
-compatible NFO files**. It replaces tinyMediaManager's rename capability without
-TMM, Java, a license, a Kodi database, or any other metadata database.
+`nforename` is a standalone Go CLI and importable Go library for deterministic
+renaming of media files, title folders, and existing season folders using
+**existing Kodi-compatible NFO metadata**.
 
-> **Status: Step 5 music-video file workflow.** The CLI supports direct and
-> batch movie/TV renaming, movie/TV folder operations, and exact
-> sidecar-based music-video file/companion renaming. Category extensions,
-> probing, dry-run, and collision isolation are shared. Standalone audio is out
-> of scope; audio streams in video remain supported. See
-> [docs/DESIGN.md](docs/DESIGN.md) for the full contract and
-> implementation phases.
+It is a renamer, not a metadata manager or library database: NFO files are the
+only persistent source of truth, and nothing is inferred from filenames or
+fetched from online providers.
 
-## Settled behavior
+## Key properties
 
-- **No NFO, no rename.** Titles, years, and episode numbers are never guessed
-  from filenames or fetched from a provider.
-- **NFO is the only store.** No SQLite/Kodi database or persistent index.
-- **Independent templates.** Folder, season, and file templates are separately
-  configurable; a blank template disables that operation.
-- **Batch and direct modes.** Batch scans configured roots by default or any
-  explicit path; direct mode accepts an NFO, media path, or basename anywhere.
-- **Immediate writes by default.** `--dry-run` performs all reads/planning and
-  any needed ffprobe calls, but writes no NFOs and renames nothing.
-- **ffprobe media info.** Stream details are cached in Kodi's
-  `fileinfo.streamdetails`, not in an application database.
-- **Generic NFO templates.** Dot paths, zero-based stream/repeated-element
-  indexes, and printf-like formatting such as `%02d` and `%.32s`.
-- **Go RE2 cleanup.** Ordered replacements support `$1`, `$2`, `${name}`, and
-  `$$`, plus optional space, colon, and ASCII-folding passes.
-- **Companions stay together.** Movie/episode/music-video NFOs follow media;
-  additional subtitle/artwork suffixes are configurable. Nothing is deleted as
-  cleanup.
-- **Plan safety.** Missing fields, ambiguity, unsafe path components, source
-  changes, and collisions produce errors rather than overwrites or guesses.
+- **No NFO, no rename.** Missing metadata is never guessed from a filename.
+- **No second database.** No SQLite, Kodi database, application index, or
+  persistent cache; `ffprobe` stream details are stored back in the NFO's Kodi
+  `fileinfo.streamdetails`.
+- **Explicit operation selection.** `--folder`, `--season`, and `--file` choose
+  which levels to rename for a single media target or a batch directory.
+- **Dry-run by plan omission.** Normal runs write when `Apply` executes;
+  `--dry-run` performs the same reads/probing/planning but writes nothing.
+- **Safe planning.** Collisions, case-only aliases, swaps/cycles, unsafe path
+  components, ambiguous NFO associations, and changed sources are detected
+  before writing; existing unrelated targets are never overwritten.
+- **Companions stay with media.** NFO sidecars and configured subtitle/artwork
+  suffixes follow media basenames; cleanup never deletes files.
+- **Editable NFO preservation.** Stream-details updates use surgical XML edits
+  and preserve unrelated XML, comments, attributes, and user/custom data.
 
-## Command shape
+Standalone audio is out of scope; audio streams inside video files remain fully
+supported.
 
-```bash
-# Batch-scan one directory; rename folder + season + file levels.
-nforename --folder --season --file /mnt/e/tvrip
+## Requirements
 
-# Explicit --batch forces batch mode; folder + file only.
-nforename --batch --folder --file /mnt/e/movies
+- Go 1.25 or newer (build from source; standard library only, no CGO)
+- `ffprobe` on `PATH` (or configured argv) only when media probing is enabled
+- An existing JSON configuration file (default `config/config.json`)
 
-# Single media target: rename only the containing title/show folder.
-nforename --folder /path/to/Example/Example.mkv
-
-# Single media target: rename only the media file/NFO/companions.
-nforename --file /path/to/Example/Example.mkv
-
-# Direct NFO, media, or extensionless basename; preview without writes.
-nforename --dry-run --file /path/to/Example.nfo
-nforename --dry-run --file /path/to/Example.mkv
-nforename --dry-run --file /path/to/Example
-```
-
-Exactly one positional file-or-directory path is required. A directory selects
-batch scanning; a file, NFO, or basename selects one single media unit.
-`--folder`, `--season`, and `--file` are boolean operation selectors
-independent of batch mode; with none, configured `batch` defaults apply. The
-same selected operations run for a single target or for every unit in a batch.
-`--batch` forces batch mode explicitly.
-
-Any explicit single-target or batch path is accepted — configured roots are not
-a gate (they remain library batch defaults when no root is supplied). Kind is
-read from the mandatory NFO: `movie`, `tv` (all episodics, TV and anime alike),
-or `mv`; it selects the single configured category for that kind.
-
-Skips and errors go to stderr. Complete, no-op, and skip-only batch runs exit 0
-(skip-only output reports `no actions`); item/plan/apply errors exit 1; usage
-and configuration errors exit 2.
-
-## Library usage
-
-The root `nforename` package wraps the internal planners. Planning writes
-nothing; call `Apply` to execute (skip it for a dry run):
-
-```go
-planner, err := nforename.NewPlanner("config/config.json", nil)
-plan, err := planner.PlanDirect(ctx, "/path/to/movie.mkv")
-result, err := plan.Apply()
-```
-
-Pass a custom `renamer.Prober` instead of `nil` to supply probing yourself;
-otherwise the configured ffprobe command is used (unless probe refresh is
-`never`, in which case no prober is built).
-
-`plan.Operations()` returns a copy of the planned actions for inspection.
-`Apply` is single-use, even after a partial failure; create a new plan to retry.
-
-For batch use `planner.PlanBatch(ctx, root, selection)`; `planner.BatchDefaults()`
-returns the configured default selection, and a zero `Selection` runs no
-operations. `planner.PlanTarget(ctx, input, selection)` applies the same
-selected folder/season/file operations to one NFO/media/basename target;
-`PlanDirect` remains the file-operation-only shorthand.
-
-## Configuration
-
-Copy the committed example, then edit the real gitignored file:
+## Quick start
 
 ```bash
+# Build bin/nforename
+make build
+
+# Create your runtime configuration from the committed example
 cp config/config.json.example config/config.json
+$EDITOR config/config.json
 ```
 
-The selected configuration file must exist; a missing file is a usage/load
-error rather than a silent empty batch.
+Preview and run a batch directory scan:
 
-The example declares movies, TV (including anime), and music videos with their
-actual example roots and templates. Each category owns its `media_extensions` allowlist; there
-is no shared top-level extension list. Music-video categories support exact
-sidecar-based file/companion renaming without a Kodi music database. Standalone
-audio is out of scope because playlists and embedded tags are handled better by
-dedicated tag tools.
+```bash
+# Preview: rename folder + season + media file levels
+./bin/nforename --dry-run --folder --season --file /path/to/media/library
 
-A typical show filename template is:
+# Apply the same plan
+./bin/nforename --folder --season --file /path/to/media/library
+```
+
+Operate on one media unit:
+
+```bash
+# Rename only the containing title/show folder
+./bin/nforename --folder /path/to/Example/Example.mkv
+
+# Rename only the media file, NFO, and configured companions
+./bin/nforename --file /path/to/Example/Example.mkv
+
+# Rename folder + season + file for one episode
+./bin/nforename --folder --season --file /path/to/Show/Season\ 1/Example.mkv
+```
+
+## CLI at a glance
 
 ```text
-${folder}.S${season, "%02d"}.E${episode, "%02d"}.${video.height}.${video.codec}.${audio.codec}
+nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
 ```
 
-A cleanup rule is JSON rather than nested function-string quoting:
+- Exactly one positional file-or-directory path is required.
+- Directory path → batch scan of that directory.
+- File, NFO, or extensionless basename path → one single media unit.
+- `--folder`, `--season`, `--file` are boolean operation selectors independent
+  of batch mode. With none, configured `batch` defaults apply.
+- `--batch` explicitly forces batch mode.
+- Diagnostics go to stderr; normal operation lists actions on stdout.
+- Exit codes: `0` success/no-op/skip-only, `1` item/plan/apply failure, `2`
+  usage/configuration error.
 
-```json
-{"pattern": "(1080p|2160p)\\.(HEVC|AVC)", "with": "$1.$2"}
+See [USER_MANUAL.md](USER_MANUAL.md) for the complete CLI, configuration,
+template, cleanup, probing, and file-association reference.
+
+## Library at a glance
+
+The root `nforename` package wraps the internal planners. Planning writes
+nothing; call `Apply` to execute.
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+
+    "nforename"
+)
+
+func main() {
+    planner, err := nforename.NewPlanner("config/config.json", nil)
+    if err != nil {
+        panic(err)
+    }
+
+    plan, diagnostics, err := planner.PlanTarget(
+        context.Background(),
+        "/path/to/Show/Season 1/Example.mkv",
+        nforename.Selection{Folder: true, Season: true, File: true},
+    )
+    if err != nil {
+        panic(err)
+    }
+    for _, diagnostic := range diagnostics {
+        fmt.Printf("%s %s: %s\n", diagnostic.Kind, diagnostic.Path, diagnostic.Message)
+    }
+
+    // Dry-run: inspect plan.Operations() and skip Apply.
+    result, err := plan.Apply()
+    fmt.Println(result.Completed, err)
+}
 ```
 
-`ffprobe` must be installed and discoverable before real probing. Its executable
-and arguments are configurable as an argv array. It is not needed for unit
-tests, which use fake probe output.
+See [API.md](API.md) for the complete library contract, batch/target APIs,
+custom probers, diagnostics, and apply semantics.
+
+## Configuration at a glance
+
+Copy `config/config.json.example` to `config/config.json`. The file is strict
+JSON: unknown keys, duplicates, nulls, invalid templates/RE2 patterns, invalid
+probe settings, duplicate category names/kinds/roots, and relative roots are
+errors. A missing selected config is an error for the CLI and library facade.
+
+Topics covered in the user manual:
+
+- `companion_suffixes`
+- `batch` defaults
+- `probe` command, refresh policy, timeout, and worker limit
+- `categories` with `kind` (`movie`, `tv`, `musicvideo`), roots, extensions,
+  templates, and cleanup rules
+- NFO association for movies, TV, and music videos
+- template expressions, computed aliases, stream shortcuts, and formatting
+- cleanup ordering, RE2 replacement expansion, ASCII folding, and safe
+  component validation
+
+## Documentation map
+
+- [USER_MANUAL.md](USER_MANUAL.md) — complete user guide for CLI and config
+- [API.md](API.md) — Go library API reference and examples
+- [docs/DESIGN.md](docs/DESIGN.md) — canonical behavior contract and design
+- [docs/REVIEW-2026-12-19.md](docs/REVIEW-2026-12-19.md) — design-review
+  findings and resolution status
+- [AGENTS.md](AGENTS.md) — contributor/agent operating rules
 
 ## Development
 
@@ -139,10 +166,10 @@ make build      # build bin/nforename
 make test       # all tests with -race
 make test-fast  # faster unit-test iteration
 make check      # vet + tests + golangci-lint/gocyclo/dupl
+make fmt        # gofumpt
 make lint-md    # Markdown lint
 make clean      # remove bin/
 ```
 
-Agent rules and invariants live in [AGENTS.md](AGENTS.md). The authoritative
-NFO association, template, probing, CLI, collision, and acceptance contracts
-live in [docs/DESIGN.md](docs/DESIGN.md).
+Tests use synthetic fixtures in temporary directories, fake probers, and no
+network access or real media libraries.
