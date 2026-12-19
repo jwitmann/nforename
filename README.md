@@ -56,9 +56,11 @@ rename-tool --dry-run --file /path/to/Example
 ```
 
 With no batch operation flags, `batch` config selects folder/season/file. Any
-explicit operation flags override that selection. In batch mode `--file` is a
-boolean operation selector and the optional root is positional; without
-`--batch`, `--file` takes the direct input path.
+explicit operation flags override that selection. Mode and operation flags are
+booleans; the final path is positional and independent of any flag. With
+`--batch`, the optional positional path is the scan root and `--file` selects the
+file operation. Without `--batch`, `--file` selects direct mode and the required
+positional path is the NFO, media file, or basename.
 
 Any explicit direct or batch path is accepted — configured roots are only
 default scan targets for bare `--batch`, not a gate. Kind is read from the

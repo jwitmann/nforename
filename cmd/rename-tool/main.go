@@ -20,6 +20,10 @@ const helpText = `rename-tool — deterministic Kodi-compatible NFO media rename
 Usage:
   rename-tool [--config path] [--dry-run] --file <nfo|media|basename>
   rename-tool [--config path] [--dry-run] --batch [--folder] [--season] [--file] [root]
+
+Flags are boolean; the final path is positional and independent of any flag.
+  --file: direct mode (required) or batch file-operation selection
+  --batch: batch mode, optionally with --folder/--season/--file and a root
 `
 
 func main() {
@@ -34,18 +38,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(io.Discard)
 	configPath := flags.String("config", renametool.DefaultConfigPath, "configuration path")
 	dryRun := flags.Bool("dry-run", false, "plan without writing")
-	file := flags.String("file", "", "direct NFO, media, or basename")
+	file := flags.Bool("file", false, "direct file mode")
 	if code, ok := parseArgs(flags, args, stdout, stderr); !ok {
 		return code
 	}
-	if *file == "" || len(flags.Args()) != 0 {
-		return usageError(stderr, fmt.Errorf("exactly one direct --file path is required"))
+	positional := flags.Args()
+	if !*file || len(positional) != 1 {
+		return usageError(stderr, fmt.Errorf("direct mode requires --file and exactly one NFO/media/basename path"))
 	}
 	planner, err := renametool.NewPlanner(*configPath, nil)
 	if err != nil {
 		return usageError(stderr, err)
 	}
-	plan, err := planner.PlanDirect(context.Background(), *file)
+	plan, err := planner.PlanDirect(context.Background(), positional[0])
 	if err != nil {
 		return itemError(stderr, err)
 	}

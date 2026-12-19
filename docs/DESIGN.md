@@ -451,14 +451,16 @@ cause a visible error; the tool does not silently invent another title.
 
 ```text
 rename-tool [--config path] [--dry-run] --batch [--folder] [--season] [--file] [root]
-rename-tool [--config path] [--dry-run] --file <nfo|media|basename>
+rename-tool [--config path] [--dry-run] --file [nfo|media|basename]
 ```
 
-`--file` is intentionally context-sensitive:
+All mode and operation flags are booleans. The final positional path is
+independent of any flag:
 
-- with `--batch`, it is the boolean **rename files** selection and an optional
-  batch root is positional;
-- without `--batch`, it takes the direct NFO/media/basename path.
+- with `--batch`, `--file` selects the **rename files** operation and the
+  optional positional argument is the batch root;
+- without `--batch`, `--file` selects direct mode and one positional
+  NFO/media/basename path is required.
 
 Examples:
 

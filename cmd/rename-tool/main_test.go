@@ -12,7 +12,7 @@ func TestRunHelp(t *testing.T) {
 	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run --help code = %d, want 0; stderr = %q", code, stderr.String())
 	}
-	for _, want := range []string{"--batch", "--dry-run", "--file <nfo|media|basename>"} {
+	for _, want := range []string{"--batch", "--dry-run", "--file <nfo|media|basename>", "positional and independent"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help does not contain %q: %q", want, stdout.String())
 		}
@@ -38,7 +38,7 @@ func (failingWriter) Write([]byte) (int, error) {
 }
 
 func TestRunRejectsInvalidUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"--file"}, {"--file", "movie", "extra"}} {
+	for _, args := range [][]string{nil, {"--file"}, {"--file", "movie", "extra"}, {"--file=false", "movie"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("run(%v) code = %d, want 2", args, code)
