@@ -5,6 +5,16 @@
 Generated from commit subjects (`scripts/changelog.sh`).
 Single source: each tag's section is also used as the GitHub release notes.
 
+## [v0.1.2] - 2026-12-20
+
+### Features
+
+- add multi-target and multi-root planning ([`64464d4`](https://github.com/jwitmann/nforename/commit/64464d4d407cf383af42467b65fa8a0206d3a98f))
+
+### Fixes
+
+- update setup-go action and disable Go cache in CI ([`b34f3bb`](https://github.com/jwitmann/nforename/commit/b34f3bb28c785249b66dbadf30349df89fef466a))
+
 ## [v0.1.1] - 2026-12-19
 
 ### Features
