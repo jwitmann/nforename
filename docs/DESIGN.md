@@ -40,11 +40,11 @@ read-only smoke evidence.
 **Path and kind model (implemented 2026-12-19):** nforename is a renamer, not
 a library manager. Kind comes from the mandatory NFO (`movie`/`tv`/`mv`); `tv`
 covers all episodics (TV and anime alike). Any explicit direct or batch path is
-accepted — configured roots are **not** a gate. The CLI requires one positional
-path; configured roots remain default library batch scan targets when a root is
-omitted. Category selection is by kind (one configured category per kind), and
-containment is bounded by the explicit input path rather than a configured
-library root.
+accepted — configured roots are **not** a gate. The CLI requires one or more
+positional paths (all directories or all exact targets); configured roots remain
+default library batch scan targets when a root is omitted. Category selection is
+by kind (one configured category per kind), and containment is bounded by the
+explicit input/root path rather than a configured library root.
 
 ## 2. Reference behavior without runtime coupling
 
@@ -273,9 +273,9 @@ must agree on its season number.
 
 ### 5.4 Direct/single-target resolution
 
-One positional NFO/media/basename path targets that single media unit;
-configured roots are not a gate. The NFO supplies the kind, which selects the
-category's templates/extensions.
+One or more positional NFO/media/basename paths target media units; configured
+roots are not a gate. Each input uses the exact resolution forms below and the
+NFO supplies the kind, which selects the category's templates/extensions.
 
 Accepted forms:
 
@@ -287,9 +287,20 @@ Accepted forms:
 
 Zero or multiple media matches are errors. A direct `tvshow.nfo` has no
 same-basename media and is rejected with guidance to use batch mode on the show
-root. The same selected `--folder`, `--season`, and `--file` operations apply to
-this single unit as in batch mode: title/show folder, existing season folder (if
-any), and media/NFO/configured companions respectively.
+root, including when it appears in a multi-target list. The same selected
+`--folder`, `--season`, and `--file` operations apply to each target unit as in
+batch mode: title/show folder, existing season folder (if any), and media/NFO/
+configured companions respectively.
+
+Multiple exact targets are planned together as one combined plan, reusing the
+batch grouping, probe, and collision pipeline. Targets from one show/season share
+one title/season rename; cross-target collisions/swaps isolate every involved
+unit; folder/season renames still move all containing-folder siblings. Per-target
+resolution failures are `error` diagnostics while independent valid targets
+continue; duplicate inputs (including media/NFO/basename aliases and hardlinks)
+resolve once in first-seen order. Exact target resolution does not use batch
+container-NFO fallbacks or directory walking. Multiple directory roots scan as
+one batch; mixing directories and files in one invocation is a usage error.
 
 ### 5.5 Music videos
 
@@ -460,7 +471,7 @@ cause a visible error; the tool does not silently invent another title.
 ## 9. CLI contract
 
 ```text
-nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>...
 nforename --version
 ```
 
@@ -468,20 +479,23 @@ nforename --version
 configuration. The build embeds the repository `VERSION` file through ldflags;
 unversioned development builds print `dev`.
 
-Exactly one positional file-or-directory path is required. All flags are
-booleans and independent of the positional path:
+One or more positional file-or-directory paths are required. All flags are
+booleans and independent of the positional paths:
 
-- a directory path selects batch scanning of that root; `--batch` forces batch
-  mode when desired (a file path with `--batch` fails root-directory validation);
-- a file, NFO, or basename path selects one single media unit;
+- all positional paths are existing directories, or `--batch` is given: batch
+  scan those roots as one batch (`--batch` with a file fails root-directory
+  validation);
+- no positional path is a directory: exact single/multi-target planning for the
+  file, NFO, or basename paths;
+- mixed directory and file paths: usage error, run them separately;
 - `--folder`, `--season`, and `--file` select which levels to rename: title/show
   folder, existing season folder (if any), and media file (plus mandatory/
   configured NFO/companions);
 - with no operation flags, configured `batch` defaults select the levels.
 
-The same operation selectors apply in single-target and batch modes. A selected
-operation whose category template is blank is a no-op. If every selected
-template is blank, the command succeeds with a no-action summary.
+The same operation selectors apply in single-target, multi-target, and batch
+modes. A selected operation whose category template is blank is a no-op. If
+every selected template is blank, the command succeeds with a no-action summary.
 
 Examples:
 
@@ -492,20 +506,28 @@ nforename --folder --season --file /mnt/e/tvrip
 # Batch folder + file only; season disabled even if its template is nonblank.
 nforename --batch --folder --file /mnt/e/movies
 
+# Multiple directory roots scanned as one batch.
+nforename --folder --season --file /mnt/e/movies /mnt/e/movies-archive
+
 # Single media target: rename only the containing title/show folder.
 nforename --folder /mnt/e/movies/Example/Example.mkv
 
 # Single media target: rename only the media file/NFO/companions.
 nforename --file /mnt/e/movies/Example/Example.mkv
 
-# Preview direct target without writes.
-nforename --dry-run --file /mnt/e/movies/Example/Example
+# Multiple exact targets planned together.
+nforename --file /mnt/e/movies/A/A.mkv /mnt/e/movies/B/B.mkv
+
+# Preview direct target list without writes.
+nforename --dry-run --file /mnt/e/movies/A/A /mnt/e/movies/B/B.mkv
 ```
 
-Batch roots are scanned directly, with containment bounded by that root.
+Batch roots are scanned directly, with containment bounded by each root.
 Category selection is by kind from the mandatory NFO; configured roots are scan
-targets, not category gates. Single-target planning uses the resolved media's
-folder/season context and never scans sibling units.
+targets, not category gates. Single/multi-target planning uses each resolved
+media's folder/season context and never scans sibling units. Exact targets use
+the direct resolution forms and reject `tvshow.nfo`; shared show/season targets
+still share one folder rename and cross-target collisions are global.
 
 Usage/config errors exit 2. Successful complete/no-op runs exit 0. A batch run
 containing only skip diagnostics also exits 0; stdout reports `no actions` and
@@ -519,9 +541,10 @@ credentials.
 Planning builds media-unit operations before writing. Invalid units are
 excluded with diagnostics; unrelated valid units may proceed. Cross-unit
 collisions exclude every involved unit. Exit status remains nonzero if any
-selected unit failed. Read-only NFO loading and per-unit planning may run
-concurrently up to configured `cores`; results are collected in deterministic
-unit order and apply remains serial.
+selected unit failed. Read-only target resolution, NFO loading, and per-unit
+planning may run concurrently up to configured `cores`; target lists share
+directory and parsed-NFO caches, results are collected in deterministic input/
+unit order, and apply remains serial.
 
 The plan includes every NFO update, media rename, mandatory NFO sidecar rename,
 configured companion rename, season-folder rename, and title-folder rename.

@@ -3,11 +3,12 @@
 Context and working rules for agents. `docs/DESIGN.md` is authoritative for
 product behavior; this file distills rules that must not be broken.
 
-Status: **Step 5 music-video file workflow**. The CLI supports direct and
-configured batch movie/show workflows, movie/show folder operations, and exact
-sidecar-based music-video file/companion renaming. Category extensions, probing,
-dry-run, and collision isolation are shared. Standalone audio is out of scope;
-audio streams inside video media remain supported.
+Status: **Step 5 music-video file workflow**. The CLI supports direct single and
+multi-target lists, configured and multi-root batch movie/show workflows,
+movie/show folder operations, and exact sidecar-based music-video
+file/companion renaming. Category extensions, probing, dry-run, and collision
+isolation are shared. Standalone audio is out of scope; audio streams inside
+video media remain supported.
 Do not claim full revised-scope acceptance until final verification and smoke
 checks pass.
 
@@ -116,9 +117,9 @@ Commit locally after completed work. Never push without an explicit request.
 
 ```text
 nforename/
-├── library.go                # Public nforename facade: Planner/PlanDirect/PlanBatch/Apply
-├── library_test.go           # Direct/batch library end-to-end tests
-├── cmd/nforename/          # Thin direct/batch CLI and tests
+├── library.go                # Public facade: Planner/Plan*/Apply
+├── library_test.go           # Direct/multi-target/batch library end-to-end tests
+├── cmd/nforename/          # Thin direct/multi-target/batch CLI and tests
 ├── renamer/                  # Public prober, plan/apply, diagnostic contracts
 ├── internal/config/          # Strict JSON loader, defaults, validation, tests
 ├── internal/batch/           # Root discovery, unit isolation, folder planning
@@ -128,6 +129,7 @@ nforename/
 ├── internal/probe/           # ffprobe adapter, Kodi mapping, cache, workers
 ├── internal/render/          # NFO field paths, aliases, and printf formatting
 ├── internal/cleanup/         # Ordered RE2/generic cleanup and safe components
+├── internal/parallel/        # Bounded read-only planning worker helpers
 ├── config/
 │   └── config.json.example   # Committed example; real config is gitignored
 ├── scripts/                  # release.sh and commit-driven changelog.sh

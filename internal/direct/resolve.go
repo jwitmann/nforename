@@ -3,7 +3,6 @@ package direct
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -19,7 +18,83 @@ type resolvedInput struct {
 	document  *nfo.Document
 }
 
-func resolveInput(cfg *config.Config, input string) (resolvedInput, error) {
+// DocumentCache reads each NFO once and shares the result with concurrent
+// callers. Documents are treated as read-only by resolution and planning.
+type DocumentCache struct {
+	cache *onceCache[*nfo.Document]
+	load  func(string) (*nfo.Document, error)
+}
+
+// NewDocumentCache creates a coalescing NFO document cache.
+func NewDocumentCache() *DocumentCache {
+	c := &DocumentCache{load: nfo.ReadFile}
+	c.cache = newOnceCache(func(path string) (*nfo.Document, error) {
+		load := c.load
+		if load == nil {
+			load = nfo.ReadFile
+		}
+		return load(path)
+	})
+	return c
+}
+
+// Load returns the cached document or reads and parses path once.
+func (c *DocumentCache) Load(path string) (*nfo.Document, error) {
+	if c == nil {
+		return nfo.ReadFile(path)
+	}
+	return c.cache.Get(path)
+}
+
+// TargetResolver resolves exact direct inputs using shared read-only caches.
+// A resolver may be used concurrently by planning workers.
+type TargetResolver struct {
+	cfg         *config.Config
+	directories *DirectoryCache
+	documents   *DocumentCache
+}
+
+// NewTargetResolver builds a resolver sharing the supplied directory cache and
+// a new coalesced NFO document cache.
+func NewTargetResolver(cfg *config.Config, directories *DirectoryCache) *TargetResolver {
+	return &TargetResolver{cfg: cfg, directories: directories, documents: NewDocumentCache()}
+}
+
+// Resolve resolves one exact NFO/media/basename input to a single media unit.
+func (r *TargetResolver) Resolve(input string) (ResolvedTarget, error) {
+	resolved, err := r.resolveRawInput(input)
+	if err != nil {
+		return ResolvedTarget{}, err
+	}
+	target := ResolvedTarget{
+		Category:    resolved.category,
+		MediaPath:   resolved.mediaPath,
+		NFOPath:     resolved.nfoPath,
+		Association: NFOSidecar,
+		Document:    resolved.document,
+		Documents:   make(map[string]*nfo.Document),
+	}
+	if resolved.category.Kind.Episodic() {
+		if err := ValidateSingleEpisode(resolved.document); err != nil {
+			return ResolvedTarget{}, fmt.Errorf("episode NFO %s: %w", resolved.nfoPath, err)
+		}
+		showRoot, showDocument, err := findShowDocument(
+			filepath.Clean(filepath.Dir(resolved.mediaPath)), "", r.directories, r.documents,
+		)
+		if err != nil {
+			return ResolvedTarget{}, err
+		}
+		target.TitlePath = showRoot
+		target.Documents["tvshow"] = showDocument
+		target.Documents["episodedetails"] = resolved.document
+		return target, nil
+	}
+	target.TitlePath = filepath.Dir(resolved.mediaPath)
+	target.Documents[resolved.document.Root().Name.Local] = resolved.document
+	return target, nil
+}
+
+func (r *TargetResolver) resolveRawInput(input string) (resolvedInput, error) {
 	if input == "" {
 		return resolvedInput{}, fmt.Errorf("direct input path must not be empty")
 	}
@@ -36,27 +111,27 @@ func resolveInput(cfg *config.Config, input string) (resolvedInput, error) {
 		if _, err := fsstate.RegularFile(absolute); err != nil {
 			return resolvedInput{}, fmt.Errorf("resolve direct NFO: %w", err)
 		}
-		return resolveNFOWithMedia(cfg, absolute)
+		return r.resolveNFOWithMedia(absolute)
 	case extension == "":
-		return resolveBasename(cfg, absolute)
-	case IsMediaExtension(extension, SupportedMediaExtensions(cfg)):
+		return r.resolveBasename(absolute)
+	case IsMediaExtension(extension, SupportedMediaExtensions(r.cfg)):
 		if _, err := fsstate.RegularFile(absolute); err != nil {
 			return resolvedInput{}, fmt.Errorf("resolve direct media: %w", err)
 		}
-		return resolveMedia(cfg, absolute, SameBasenameNFO(absolute))
+		return r.resolveMedia(absolute, SameBasenameNFO(absolute))
 	default:
 		dotted := absolute + ".nfo"
 		if _, err := fsstate.RegularFile(dotted); err == nil {
-			return resolveNFOWithMedia(cfg, dotted)
+			return r.resolveNFOWithMedia(dotted)
 		}
 		if _, err := fsstate.RegularFile(absolute); err == nil {
-			return resolveMedia(cfg, absolute, SameBasenameNFO(absolute))
+			return r.resolveMedia(absolute, SameBasenameNFO(absolute))
 		}
 		return resolvedInput{}, fmt.Errorf("direct input %s has unsupported extension %q", absolute, extension)
 	}
 }
 
-func resolveBasename(cfg *config.Config, absolute string) (resolvedInput, error) {
+func (r *TargetResolver) resolveBasename(absolute string) (resolvedInput, error) {
 	nfoPath := absolute + ".nfo"
 	if filepath.Base(nfoPath) == "tvshow.nfo" {
 		return resolvedInput{}, tvshowNFOError()
@@ -64,26 +139,26 @@ func resolveBasename(cfg *config.Config, absolute string) (resolvedInput, error)
 	if _, err := fsstate.RegularFile(nfoPath); err != nil {
 		return resolvedInput{}, fmt.Errorf("resolve direct basename NFO: %w", err)
 	}
-	return resolveNFOWithMedia(cfg, nfoPath)
+	return r.resolveNFOWithMedia(nfoPath)
 }
 
-func resolveNFOWithMedia(cfg *config.Config, nfoPath string) (resolvedInput, error) {
-	document, category, err := loadCategoryNFO(cfg, nfoPath)
+func (r *TargetResolver) resolveNFOWithMedia(nfoPath string) (resolvedInput, error) {
+	document, category, err := r.loadCategoryNFO(nfoPath)
 	if err != nil {
 		return resolvedInput{}, err
 	}
-	mediaPath, err := findSameBasenameMedia(nfoPath, category.MediaExtensions)
+	mediaPath, err := r.findSameBasenameMedia(nfoPath, category.MediaExtensions)
 	if err != nil {
 		return resolvedInput{}, err
 	}
 	return resolvedInput{category: category, mediaPath: mediaPath, nfoPath: nfoPath, document: document}, nil
 }
 
-func resolveMedia(cfg *config.Config, mediaPath, nfoPath string) (resolvedInput, error) {
+func (r *TargetResolver) resolveMedia(mediaPath, nfoPath string) (resolvedInput, error) {
 	if _, err := fsstate.RegularFile(nfoPath); err != nil {
 		return resolvedInput{}, fmt.Errorf("direct media requires same-basename NFO %s: %w", nfoPath, err)
 	}
-	document, category, err := loadCategoryNFO(cfg, nfoPath)
+	document, category, err := r.loadCategoryNFO(nfoPath)
 	if err != nil {
 		return resolvedInput{}, err
 	}
@@ -91,7 +166,7 @@ func resolveMedia(cfg *config.Config, mediaPath, nfoPath string) (resolvedInput,
 	if !IsMediaExtension(extension, category.MediaExtensions) {
 		return resolvedInput{}, fmt.Errorf("direct media %s extension %q is not allowed by category %q", mediaPath, extension, category.Name)
 	}
-	matchedMedia, err := findSameBasenameMedia(nfoPath, category.MediaExtensions)
+	matchedMedia, err := r.findSameBasenameMedia(nfoPath, category.MediaExtensions)
 	if err != nil {
 		return resolvedInput{}, err
 	}
@@ -101,12 +176,12 @@ func resolveMedia(cfg *config.Config, mediaPath, nfoPath string) (resolvedInput,
 	return resolvedInput{category: category, mediaPath: mediaPath, nfoPath: nfoPath, document: document}, nil
 }
 
-func loadCategoryNFO(cfg *config.Config, nfoPath string) (*nfo.Document, config.Category, error) {
-	document, err := nfo.ReadFile(nfoPath)
+func (r *TargetResolver) loadCategoryNFO(nfoPath string) (*nfo.Document, config.Category, error) {
+	document, err := r.documents.Load(nfoPath)
 	if err != nil {
 		return nil, config.Category{}, err
 	}
-	category, err := CategoryForDocument(cfg, document)
+	category, err := CategoryForDocument(r.cfg, document)
 	if err != nil {
 		return nil, config.Category{}, fmt.Errorf("direct NFO %s: %w", nfoPath, err)
 	}
@@ -176,10 +251,10 @@ func SupportedMediaExtensions(cfg *config.Config) []string {
 	return extensions
 }
 
-func findSameBasenameMedia(path string, extensions []string) (string, error) {
+func (r *TargetResolver) findSameBasenameMedia(path string, extensions []string) (string, error) {
 	directory := filepath.Dir(path)
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	entries, err := os.ReadDir(directory)
+	entries, err := r.directories.ReadDir(directory)
 	if err != nil {
 		return "", fmt.Errorf("scan direct media directory %s: %w", directory, err)
 	}

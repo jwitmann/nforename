@@ -18,12 +18,13 @@ import (
 const helpText = `nforename — deterministic Kodi-compatible NFO media renamer
 
 Usage:
-  nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+  nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>...
   nforename --version
 
-One positional file-or-directory path is required.
-  directory path   batch-scan that directory (or use --batch with a path)
-  file/NFO/basename  target that single media unit
+One or more positional file-or-directory paths are required.
+  directory paths    batch-scan those roots as one batch (or use --batch)
+  file/NFO/basename paths  target those media units together as one plan
+Do not mix directories and files in one invocation.
 Flags are boolean operation/level selectors: --folder, --season, --file.
 With no operation flags, configured batch defaults apply.
 `
@@ -79,22 +80,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if !operationFlagSet {
 		selection = planner.BatchDefaults()
 	}
+	var plan *nforename.Plan
+	var diagnostics []renamer.Diagnostic
 	if mode == modeDirect {
-		plan, diagnostics, err := planner.PlanTarget(context.Background(), positional[0], selection)
-		if err != nil {
-			return itemError(stderr, err)
+		if len(positional) == 1 {
+			plan, diagnostics, err = planner.PlanTarget(context.Background(), positional[0], selection)
+		} else {
+			plan, diagnostics, err = planner.PlanTargets(context.Background(), positional, selection)
 		}
-		hasErrors, err := writeDiagnostics(stderr, diagnostics)
-		if err != nil {
-			return 1
-		}
-		code := executePlan(plan, *dryRun, stdout, stderr)
-		if hasErrors && code == 0 {
-			return 1
-		}
-		return code
+	} else if len(positional) == 1 {
+		plan, diagnostics, err = planner.PlanBatch(context.Background(), positional[0], selection)
+	} else {
+		plan, diagnostics, err = planner.PlanBatchRoots(context.Background(), positional, selection)
 	}
-	plan, diagnostics, err := planner.PlanBatch(context.Background(), positional[0], selection)
 	if err != nil {
 		return itemError(stderr, err)
 	}
@@ -110,17 +108,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func resolveMode(batchMode bool, positional []string) (cliMode, error) {
-	if len(positional) != 1 {
-		return modeDirect, fmt.Errorf("exactly one file or directory path is required")
+	if len(positional) == 0 {
+		return modeDirect, fmt.Errorf("one or more file or directory paths are required")
 	}
 	if batchMode {
 		return modeBatch, nil
 	}
-	info, err := os.Stat(positional[0])
-	if err == nil && info.IsDir() {
-		return modeBatch, nil
+	directories := 0
+	for _, path := range positional {
+		info, err := os.Stat(path)
+		if err == nil && info.IsDir() {
+			directories++
+		}
 	}
-	return modeDirect, nil
+	switch directories {
+	case 0:
+		return modeDirect, nil
+	case len(positional):
+		return modeBatch, nil
+	default:
+		return modeDirect, fmt.Errorf("cannot mix directory and file paths; run directories and files separately")
+	}
 }
 
 // parseArgs reports whether to continue execution. Requested help prints the

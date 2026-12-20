@@ -15,7 +15,7 @@ fetched from online providers.
   persistent cache; `ffprobe` stream details are stored back in the NFO's Kodi
   `fileinfo.streamdetails`.
 - **Explicit operation selection.** `--folder`, `--season`, and `--file` choose
-  which levels to rename for a single media target or a batch directory.
+  which levels to rename for single targets, target lists, or batch directories.
 - **Dry-run by plan omission.** Normal runs write when `Apply` executes;
   `--dry-run` performs the same reads/probing/planning but writes nothing.
 - **Safe planning.** Collisions, case-only aliases, swaps/cycles, unsafe path
@@ -68,21 +68,25 @@ Operate on one media unit:
 
 # Rename folder + season + file for one episode
 ./bin/nforename --folder --season --file /path/to/Show/Season\ 1/Example.mkv
+
+# Plan multiple exact targets together as one combined plan
+./bin/nforename --file /path/to/A/A.mkv /path/to/B/B.mkv
 ```
 
 ## CLI at a glance
 
 ```text
-nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>...
 nforename --version
 ```
 
-- Exactly one positional file-or-directory path is required.
-- Directory path → batch scan of that directory.
-- File, NFO, or extensionless basename path → one single media unit.
+- One or more positional file-or-directory paths are required.
+- All paths directories, or `--batch` → batch scan those roots as one batch.
+- All paths files/NFO/basenames → one combined exact-target plan.
+- Mixed directories and files → usage error; run separately.
 - `--folder`, `--season`, `--file` are boolean operation selectors independent
   of batch mode. With none, configured `batch` defaults apply.
-- `--batch` explicitly forces batch mode.
+- `--batch` explicitly forces batch mode for directory roots.
 - Diagnostics go to stderr; normal operation lists actions on stdout.
 - Exit codes: `0` success/no-op/skip-only, `1` item/plan/apply failure, `2`
   usage/configuration error.
@@ -129,8 +133,9 @@ func main() {
 }
 ```
 
-See [API.md](API.md) for the complete library contract, batch/target APIs,
-custom probers, diagnostics, and apply semantics.
+See [API.md](API.md) for the complete library contract, single-target, multi-target
+(`PlanTargets`), batch (`PlanBatch`/`PlanBatchRoots`), custom probers,
+diagnostics, and apply semantics.
 
 ## Configuration at a glance
 
@@ -141,7 +146,8 @@ errors. A missing selected config is an error for the CLI and library facade.
 
 Topics covered in the user manual:
 
-- `cores` — bounded read-only planning worker count (defaults to Go parallelism)
+- `cores` — bounded read-only planning worker count (target resolution and
+  NFO/unit planning; defaults to Go parallelism)
 - `companion_suffixes`
 - `batch` defaults
 - `probe` command, refresh policy, timeout, and worker limit

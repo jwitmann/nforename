@@ -210,6 +210,12 @@ func TestPlannerGuardsAndSingleUseApply(t *testing.T) {
 	if _, err := planner.PlanDirect(context.Background(), "x"); err == nil {
 		t.Fatal("nil Planner.PlanDirect succeeded")
 	}
+	if _, _, err := planner.PlanTargets(context.Background(), []string{"x"}, Selection{File: true}); err == nil {
+		t.Fatal("nil Planner.PlanTargets succeeded")
+	}
+	if _, _, err := planner.PlanBatchRoots(context.Background(), []string{"x"}, Selection{File: true}); err == nil {
+		t.Fatal("nil Planner.PlanBatchRoots succeeded")
+	}
 	var plan *Plan
 	if _, err := plan.Apply(); err == nil {
 		t.Fatal("nil Plan.Apply succeeded")
@@ -261,6 +267,27 @@ func TestPlannerRejectsNilContext(t *testing.T) {
 	if _, _, err := planner.PlanBatch(missingPlanContext(), "", Selection{File: true}); err == nil || !strings.Contains(err.Error(), "context") {
 		t.Fatalf("PlanBatch nil context error = %v, want context error", err)
 	}
+	if _, _, err := planner.PlanTargets(missingPlanContext(), []string{filepath.Join(root, "Old.mkv")}, Selection{File: true}); err == nil || !strings.Contains(err.Error(), "context") {
+		t.Fatalf("PlanTargets nil context error = %v, want context error", err)
+	}
+	if _, _, err := planner.PlanBatchRoots(missingPlanContext(), []string{root}, Selection{File: true}); err == nil || !strings.Contains(err.Error(), "context") {
+		t.Fatalf("PlanBatchRoots nil context error = %v, want context error", err)
+	}
+}
+
+func TestPlannerTargetsRequiresInputs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLibraryFile(t, root, "Old.nfo", `<movie><title>New</title></movie>`)
+	writeLibraryFile(t, root, "Old.mkv", "media")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := planner.PlanTargets(context.Background(), nil, Selection{File: true}); err == nil {
+		t.Fatal("PlanTargets accepted empty inputs")
+	}
 }
 
 func missingPlanContext() context.Context {
@@ -284,6 +311,88 @@ func TestPlannerHonorsCanceledContext(t *testing.T) {
 	}
 	if _, _, err := planner.PlanBatch(ctx, "", Selection{File: true}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("PlanBatch canceled error = %v, want context.Canceled", err)
+	}
+	if _, _, err := planner.PlanTargets(ctx, []string{mediaPath}, Selection{File: true}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("PlanTargets canceled error = %v, want context.Canceled", err)
+	}
+	if _, _, err := planner.PlanBatchRoots(ctx, []string{root}, Selection{File: true}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("PlanBatchRoots canceled error = %v, want context.Canceled", err)
+	}
+}
+
+func TestPlannerPlanTargetsCombinesAndIsolatesDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLibraryFile(t, root, "A.nfo", `<movie><title>Alpha</title></movie>`)
+	firstMedia := writeLibraryFile(t, root, "A.mkv", "alpha")
+	writeLibraryFile(t, root, "B.nfo", `<movie><title>Beta</title></movie>`)
+	secondMedia := writeLibraryFile(t, root, "B.mkv", "beta")
+	missing := filepath.Join(root, "missing.mkv")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, diagnostics, err := planner.PlanTargets(
+		context.Background(),
+		[]string{firstMedia, missing, secondMedia},
+		Selection{File: true},
+	)
+	if err != nil {
+		t.Fatalf("PlanTargets: %v", err)
+	}
+	if len(diagnostics) != 1 || diagnostics[0].Path != missing {
+		t.Fatalf("diagnostics = %+v, want one error for %s", diagnostics, missing)
+	}
+	if len(plan.Operations()) != 4 {
+		t.Fatalf("operations = %+v, want two media/NFO pairs", plan.Operations())
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	for _, name := range []string{"Alpha.mkv", "Alpha.nfo", "Beta.mkv", "Beta.nfo"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Errorf("expected %s: %v", name, err)
+		}
+	}
+}
+
+func TestPlannerPlanBatchRootsCombinesRoots(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	firstDir := filepath.Join(root, "First")
+	secondDir := filepath.Join(root, "Second")
+	for _, directory := range []string{firstDir, secondDir} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeLibraryFile(t, firstDir, "Old.nfo", `<movie><title>Alpha</title></movie>`)
+	writeLibraryFile(t, firstDir, "Old.mkv", "alpha")
+	writeLibraryFile(t, secondDir, "Old.nfo", `<movie><title>Beta</title></movie>`)
+	writeLibraryFile(t, secondDir, "Old.mkv", "beta")
+	planner, err := NewPlanner(writeLibraryConfig(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, diagnostics, err := planner.PlanBatchRoots(context.Background(), []string{firstDir, secondDir}, Selection{File: true})
+	if err != nil {
+		t.Fatalf("PlanBatchRoots: %v", err)
+	}
+	if len(diagnostics) != 0 || len(plan.Operations()) != 4 {
+		t.Fatalf("diagnostics/operations = %+v/%+v, want both roots planned", diagnostics, plan.Operations())
+	}
+	if _, err := plan.Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	for _, path := range []string{
+		filepath.Join(firstDir, "Alpha.mkv"),
+		filepath.Join(secondDir, "Beta.mkv"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %s: %v", path, err)
+		}
 	}
 }
 

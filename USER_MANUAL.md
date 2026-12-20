@@ -100,14 +100,14 @@ operations are no-ops, the command succeeds with a no-action result.
 ### 2.4 Paths and roots
 
 Any explicit file or directory path is accepted; configured category roots are
-not a path gate. The CLI requires exactly one positional file-or-directory path.
-Configured roots remain the default scan targets for library batch calls with
-no explicit root.
+not a path gate. The CLI requires one or more positional file-or-directory paths
+and processes them as one combined plan. Configured roots remain the default scan
+targets for library batch calls with no explicit root.
 
 ## 3. CLI reference
 
 ```text
-nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>
+nforename [--config path] [--dry-run] [--batch] [--folder] [--season] [--file] <path>...
 nforename --version
 ```
 
@@ -118,22 +118,34 @@ Flags are boolean except `--config`:
 | `--config path` | Configuration file path (default `config/config.json`) |
 | `--dry-run` | Perform reads/probes and print the plan; write nothing |
 | `--version` | Print `nforename <version>` and exit without loading config |
-| `--batch` | Force batch mode (a directory path already infers batch) |
+| `--batch` | Force batch mode for directory roots (directories already infer batch) |
 | `--folder` | Select title/show folder rename operation |
 | `--season` | Select existing season-folder rename operation |
 | `--file` | Select media file/NFO/companion rename operation |
 
 ### 3.1 Path interpretation
 
-Exactly one positional path is required.
+One or more positional paths are required.
 
-- **Existing directory** → batch mode scanning that directory.
-- **Existing file, NFO path, or basename** → single-target mode.
-- **`--batch`** forces batch mode; the positional path must then be a directory
-  when the batch scanner executes.
-- A missing path is an error: in single-target mode resolution reports the
-  missing NFO/media/basename problem; with `--batch` the root-directory check
-  reports the missing directory.
+- **All paths are existing directories** → batch mode scans those roots as one
+  batch.
+- **No path is a directory** → exact single/multi-target planning for the media
+  files, NFO paths, or basenames. Missing paths are target-resolution errors.
+- **Mixed directory and file paths** → usage error; run directories and files
+  separately.
+- **`--batch`** forces batch mode; every positional path must be a directory when
+  the batch scanner executes (a file path fails root-directory validation).
+
+Multi-target lists use the same exact resolution forms as single targets: exact
+NFO paths, media paths, or basenames (no container-NFO fallback or filename
+identity inference). `tvshow.nfo` is rejected as a direct target even in a list.
+Multiple selected files from one show/season are grouped into one plan, so the
+title/season folder is renamed once and cross-target collisions/swaps are checked
+globally. Per-target resolution failures are error diagnostics while valid
+independent targets continue; duplicates (including media/NFO/basename aliases
+and hardlinks) are processed once in first-seen order. Folder/season operations
+rename the whole containing folder, including unselected siblings; use `--file`
+when only media/NFO/companions should change.
 
 ### 3.2 Output and exit status
 
@@ -145,8 +157,8 @@ Exactly one positional path is required.
   - `1`: item, plan, or apply failure (including a run with isolated errors)
   - `2`: usage or configuration error
 
-For a batch with both valid and invalid units, valid units are planned/applied
-and isolated errors still make the final exit status `1`.
+For a batch or multi-target list with both valid and invalid units, valid units
+are planned/applied and isolated errors still make the final exit status `1`.
 
 ### 3.3 Dry-run
 
@@ -176,6 +188,12 @@ nforename --folder --season --file "/path/to/Show/Season 1/Episode.mkv"
 
 # Single media target: rename media/NFO/companions only.
 nforename --file /path/to/Example/Example.mkv
+
+# Multiple explicit targets planned together.
+nforename --file /path/to/Example/Example.mkv /path/to/Other/Other.mkv
+
+# Multiple directory roots scanned as one batch.
+nforename --folder --season --file /mnt/e/tvrip /mnt/e/tvrip-archive
 
 # Use explicit config and preview without writes.
 nforename --config /etc/nforename.json --dry-run --file /path/to/Example.mkv
@@ -255,9 +273,9 @@ Defaults:
 ### 5.3 Field summary
 
 - `cores`: positive integer (max 4096) bounding concurrent read-only planning
-  workers (parallel NFO loading and per-unit planning). Defaults to available Go
-  parallelism; omitted values use that default. Probe concurrency remains
-  controlled separately by `probe.workers`.
+  workers (target resolution, parallel NFO loading, and per-unit planning).
+  Defaults to available Go parallelism; omitted values use that default. Probe
+  concurrency remains controlled separately by `probe.workers`.
 - `companion_suffixes`: string list of configured companion suffixes; matching
   is case-sensitive and additional companions are opt-in.
 - `batch`: default operation selection when no operation flags are supplied.
@@ -360,10 +378,11 @@ rename targets are also length-checked before collision validation.
   sidecars; an explicitly supplied NFO path is used as given.
 - Media extension matching is case-insensitive.
 - Directory walks do not follow symlinks.
-- A physical file is processed once even if roots overlap or files are
-  hardlinked.
-- Missing NFO is a batch skip diagnostic and a direct-target error. Malformed
-  XML or ambiguous associations are errors.
+- A physical file is processed once even if roots overlap, files are hardlinked,
+  or aliases of the same explicit target appear in a multi-target list.
+- Missing NFO is a batch skip diagnostic and a direct-target error (including
+  explicit multi-target lists). Malformed XML or ambiguous associations are
+  errors.
 
 ### 8.2 Movies
 
@@ -373,10 +392,12 @@ Movie NFO selection order for each media file:
 2. `movie.nfo`;
 3. `<current-folder-name>.nfo`.
 
-A container NFO fallback is valid only for one media file; multiple media
-sharing one container NFO are isolated as an error. `movie.nfo` remains fixed
-when the title folder is renamed; a folder-named NFO follows the renamed
-folder; a same-basename movie NFO follows the media rename.
+Exact single/multi-target resolution accepts only the same-basename `.nfo`;
+container/folder fallbacks apply only to batch discovery. A container NFO
+fallback is valid only for one media file; multiple media sharing one container
+NFO are isolated as an error. `movie.nfo` remains fixed when the title folder is
+renamed; a folder-named NFO follows the renamed folder; a same-basename movie NFO
+follows the media rename.
 
 ### 8.3 TV and anime
 
@@ -386,7 +407,8 @@ same-basename episode NFO with root `<episodedetails>` supplying episode and
 streamdetails data.
 
 - Episode streamdetails are never written into `tvshow.nfo`.
-- `tvshow.nfo` is not a media NFO and cannot be targeted as a media unit.
+- `tvshow.nfo` is not a media NFO and cannot be targeted as a media unit,
+  including inside an explicit multi-target list.
 - Episode NFO numbering ambiguity (multiple season/episode values) is rejected.
 - A season rename applies only to an existing season directory; all episode
   NFOs in that directory must agree on the season number.
@@ -427,9 +449,10 @@ extension rules above.
 
 Probing is selected by the operation plan: file-selected units with nonblank
 templates are evaluated, and folder/season templates using stream shortcuts can
-require probing even without a file operation. Batch probing uses up to
-`probe.workers` concurrent workers; each probe has `probe.timeout_seconds`.
-The configured `ffprobe` argv is executed directly, never through a shell.
+require probing even without a file operation. Batch and multi-target probing
+uses up to `probe.workers` concurrent workers; each probe has
+`probe.timeout_seconds`. The configured `ffprobe` argv is executed directly,
+never through a shell.
 
 Mapped fields include uppercase codec names, video width/height, duration
 rounded to whole seconds (stream duration with format fallback), display aspect
@@ -451,9 +474,10 @@ Planning is read-only. Before writing, it resolves all units and validates:
 - parent-directory changes (file renames stay in their existing parent);
 - source changes observed after reading/planning.
 
-Read-only NFO loading/parsing and per-unit planning may run concurrently up to
-the configured `cores`; diagnostics and operation collection remain in
-deterministic unit order. Applying operations is always serial.
+Read-only target resolution, NFO loading/parsing, and per-unit planning may run
+concurrently up to the configured `cores`; multi-target lists share directory
+and parsed-NFO caches, and diagnostics/operation collection remain in
+deterministic input/unit order. Applying operations is always serial.
 
 Source change checks compare file identity, mode, size, and modification time
 for media and other rename sources; NFO updates additionally compare source

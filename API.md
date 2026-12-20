@@ -65,7 +65,9 @@ func main() {
 | `nforename.NewPlanner(configPath string, prober renamer.Prober) (*Planner, error)` | constructor | Load strict config and prepare the prober/cache |
 | `(*Planner).PlanDirect(ctx, input) (*Plan, error)` | method | File-operation-only plan for one exact NFO/media/basename target |
 | `(*Planner).PlanTarget(ctx, input, selection) (*Plan, []renamer.Diagnostic, error)` | method | Selected folder/season/file operations for one exact target |
+| `(*Planner).PlanTargets(ctx, inputs, selection) (*Plan, []renamer.Diagnostic, error)` | method | Combined plan for one or more exact targets |
 | `(*Planner).PlanBatch(ctx, root, selection) (*Plan, []renamer.Diagnostic, error)` | method | Batch scan and plan for a root or configured roots |
+| `(*Planner).PlanBatchRoots(ctx, roots, selection) (*Plan, []renamer.Diagnostic, error)` | method | Batch scan and plan for one or more explicit roots |
 | `(*Planner).BatchDefaults() Selection` | method | Configured default operation selection |
 | `(*Plan).Operations() []renamer.Operation` | method | Copy of the immutable planned action list |
 | `(*Plan).Apply() (renamer.ApplyResult, error)` | method | Execute the plan once |
@@ -141,6 +143,36 @@ The returned `diagnostics` are isolated item diagnostics (see
 [Diagnostics](#diagnostics)); a target-resolution/configuration/context error
 is returned as `err` instead.
 
+### `PlanTargets` — combined selected operations for a target list
+
+```go
+plan, diagnostics, err := planner.PlanTargets(
+    ctx,
+    []string{
+        "/path/to/Show/Season 1/Episode1.mkv",
+        "/path/to/Show/Season 1/Episode2.mkv",
+    },
+    nforename.Selection{Folder: true, Season: true, File: true},
+)
+```
+
+`PlanTargets` resolves every input with the exact target forms used by
+`PlanTarget` (media path, same-basename NFO, or basename) and plans all valid
+targets as one combined plan. It never scans sibling units and does not use
+batch container-NFO fallbacks.
+
+- Targets sharing a show/season are grouped; the title/season folder is renamed
+  once and cross-target collisions/swaps are checked globally.
+- A per-target resolution failure is returned as an `error` diagnostic while
+  independent valid targets still enter the plan.
+- Duplicate media targets (media/NFO/basename aliases or hardlinks) are processed
+  once, preserving first-seen input order.
+- `tvshow.nfo` remains a direct-target error; no-NFO media remains an error.
+- Empty `inputs` returns an error; resolution/planning honors context
+  cancellation.
+- Reading/resolution and planning may run concurrently up to `cores`; `Apply` is
+  one serial pass in combined plan order.
+
 ### `PlanBatch` — directory/configured-root batch planning
 
 ```go
@@ -160,6 +192,23 @@ plan, diagnostics, err := planner.PlanBatch(
   Inspect `diagnostics` before choosing whether to call `Apply`.
 - `PlanBatch` returns an error for fatal planning/setup problems; isolated bad
   units are reported in `diagnostics`.
+
+### `PlanBatchRoots` — multiple explicit roots
+
+```go
+plan, diagnostics, err := planner.PlanBatchRoots(
+    ctx,
+    []string{"/mnt/e/movies", "/mnt/e/movies-archive"},
+    nforename.Selection{Folder: true, File: true},
+)
+```
+
+`PlanBatchRoots` scans one or more explicit directory roots as one batch pass.
+An empty `roots` slice scans configured category roots, matching
+`PlanBatch(ctx, "", selection)`. Every explicit root is validated before
+planning; an invalid root returns a fatal error and no plan. Overlapping roots
+and hardlinked files are processed once, and cross-unit collision detection spans
+all roots. Per-root containment boundaries are preserved for folder operations.
 
 ### `BatchDefaults`
 
@@ -209,8 +258,9 @@ result, err := plan.Apply()
   not transactional and not context-cancelable after apply starts. Inspect
   `result.Completed` and the error, then construct a new plan from the current
   filesystem state to continue.
-- Planning methods (`PlanDirect`, `PlanTarget`, `PlanBatch`) are read-only and
-  honor context cancellation; a canceled context returns `ctx.Err()`.
+- Planning methods (`PlanDirect`, `PlanTarget`, `PlanTargets`, `PlanBatch`,
+  `PlanBatchRoots`) are read-only and honor context cancellation; a canceled
+  context returns `ctx.Err()`.
 - `nil` contexts and nil planners are rejected with errors rather than panics.
 
 ## Diagnostics
@@ -336,9 +386,15 @@ The configured ffprobe command remains the default when `nil` is passed; see
 
 - Configuration/setup errors come from `NewPlanner`.
 - Target resolution errors and fatal planning errors come from the `Plan*`
-  methods as `error`.
+  methods as `error`. `PlanTargets` isolates per-target resolution errors as
+  `DiagnosticError` diagnostics instead; `PlanBatchRoots` validates all explicit
+  roots fatally before planning.
 - Isolated unit problems come back in `[]renamer.Diagnostic` for
-  `PlanTarget`/`PlanBatch`; inspect and report them as needed.
+  `PlanTarget`/`PlanTargets`/`PlanBatch`/`PlanBatchRoots`; inspect and report
+  them as needed.
+- Read-only target resolution, NFO loading, and per-unit planning may run
+  concurrently up to configured `cores`; results are collected in deterministic
+  input/unit order. Apply is always serial.
 - A `Plan` must not be shared for concurrent `Apply` calls; single-use
   protection rejects a second call.
 - Do not reuse a failed plan for a retry; always create a new plan from the

@@ -51,42 +51,68 @@ const (
 	NFOFolderNamed
 )
 
-type directoryRead struct {
-	entries []os.DirEntry
-	err     error
+type cacheEntry[V any] struct {
+	done  chan struct{}
+	value V
+	err   error
+}
+
+// onceCache reads each key once and shares the in-progress or completed result
+// with concurrent callers.
+type onceCache[V any] struct {
+	mu      sync.Mutex
+	entries map[string]*cacheEntry[V]
+	load    func(string) (V, error)
+}
+
+func newOnceCache[V any](load func(string) (V, error)) *onceCache[V] {
+	return &onceCache[V]{entries: make(map[string]*cacheEntry[V]), load: load}
+}
+
+func (c *onceCache[V]) Get(key string) (V, error) {
+	c.mu.Lock()
+	if entry, ok := c.entries[key]; ok {
+		c.mu.Unlock()
+		<-entry.done
+		return entry.value, entry.err
+	}
+	entry := &cacheEntry[V]{done: make(chan struct{})}
+	c.entries[key] = entry
+	loader := c.load
+	c.mu.Unlock()
+	value, err := loader(key)
+	entry.value = value
+	entry.err = err
+	close(entry.done)
+	return value, err
 }
 
 // DirectoryCache reuses directory listings across units during one plan.
 type DirectoryCache struct {
-	mu      sync.Mutex
-	entries map[string]directoryRead
+	cache   *onceCache[[]os.DirEntry]
+	readDir func(string) ([]os.DirEntry, error)
 }
 
 // NewDirectoryCache creates a cache for sequential or concurrent planning calls.
 func NewDirectoryCache() *DirectoryCache {
-	return &DirectoryCache{entries: make(map[string]directoryRead)}
+	c := &DirectoryCache{}
+	c.cache = newOnceCache(func(path string) ([]os.DirEntry, error) {
+		readDir := c.readDir
+		if readDir == nil {
+			readDir = os.ReadDir
+		}
+		return readDir(path)
+	})
+	return c
 }
 
-// ReadDir returns cached entries or reads the directory once.
+// ReadDir returns cached entries or reads the directory once. Concurrent
+// callers share one in-progress read.
 func (c *DirectoryCache) ReadDir(path string) ([]os.DirEntry, error) {
 	if c == nil {
 		return os.ReadDir(path)
 	}
-	c.mu.Lock()
-	if cached, ok := c.entries[path]; ok {
-		c.mu.Unlock()
-		return cached.entries, cached.err
-	}
-	c.mu.Unlock()
-	entries, err := os.ReadDir(path)
-	c.mu.Lock()
-	if existing, ok := c.entries[path]; ok {
-		c.mu.Unlock()
-		return existing.entries, existing.err
-	}
-	c.entries[path] = directoryRead{entries: entries, err: err}
-	c.mu.Unlock()
-	return entries, err
+	return c.cache.Get(path)
 }
 
 // Lookup finds a named entry in the cached directory listing.
@@ -174,6 +200,12 @@ func (p *Planner) Plan(ctx context.Context, input string) (*Plan, error) {
 func (p *Planner) PlanUnit(ctx context.Context, request UnitRequest) (*Plan, error) {
 	if p == nil || p.Config == nil {
 		return nil, fmt.Errorf("unit planner requires configuration")
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("unit planner requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if request.Document == nil || request.Document.Root() == nil {
 		return nil, fmt.Errorf("unit planner requires an NFO document")
@@ -296,34 +328,7 @@ type ResolvedTarget struct {
 // ResolveTarget resolves one NFO/media/basename input to its category, media,
 // sidecar, title folder, and NFO contexts.
 func ResolveTarget(cfg *config.Config, input string) (ResolvedTarget, error) {
-	resolved, err := resolveInput(cfg, input)
-	if err != nil {
-		return ResolvedTarget{}, err
-	}
-	target := ResolvedTarget{
-		Category:    resolved.category,
-		MediaPath:   resolved.mediaPath,
-		NFOPath:     resolved.nfoPath,
-		Association: NFOSidecar,
-		Document:    resolved.document,
-		Documents:   make(map[string]*nfo.Document),
-	}
-	if resolved.category.Kind.Episodic() {
-		if err := ValidateSingleEpisode(resolved.document); err != nil {
-			return ResolvedTarget{}, fmt.Errorf("episode NFO %s: %w", resolved.nfoPath, err)
-		}
-		showRoot, showDocument, err := FindNearestShowDocument(filepath.Dir(resolved.mediaPath))
-		if err != nil {
-			return ResolvedTarget{}, err
-		}
-		target.TitlePath = showRoot
-		target.Documents["tvshow"] = showDocument
-		target.Documents["episodedetails"] = resolved.document
-		return target, nil
-	}
-	target.TitlePath = filepath.Dir(resolved.mediaPath)
-	target.Documents[resolved.document.Root().Name.Local] = resolved.document
-	return target, nil
+	return NewTargetResolver(cfg, nil).Resolve(input)
 }
 
 func (p *Planner) resolveUnit(input string) (*mediaUnit, error) {
@@ -363,49 +368,38 @@ func ValidateSingleEpisode(document *nfo.Document) error {
 	return nil
 }
 
-// FindShowDocument finds the nearest tvshow.nfo at or above mediaDirectory,
-// bounded by root. It is the containment boundary for batch scans.
-func FindShowDocument(root, mediaDirectory string) (string, *nfo.Document, error) {
-	return FindShowDocumentWithCache(root, mediaDirectory, nil)
-}
-
-// FindShowDocumentWithCache is FindShowDocument with a caller-owned XML
-// document cache keyed by tvshow.nfo path.
-func FindShowDocumentWithCache(root, mediaDirectory string, cache map[string]*nfo.Document) (string, *nfo.Document, error) {
+// FindShowDocumentWithCache finds the nearest tvshow.nfo at or above
+// mediaDirectory bounded by root, using caller-owned directory/document caches.
+func FindShowDocumentWithCache(root, mediaDirectory string, directories *DirectoryCache, documents *DocumentCache) (string, *nfo.Document, error) {
 	root = filepath.Clean(root)
 	mediaDirectory = filepath.Clean(mediaDirectory)
 	if !PathWithin(root, mediaDirectory) {
 		return "", nil, fmt.Errorf("episode media %s is outside root %s", mediaDirectory, root)
 	}
-	return findShowDocument(mediaDirectory, root, cache)
+	return findShowDocument(mediaDirectory, root, directories, documents)
 }
 
-// FindNearestShowDocument finds the nearest tvshow.nfo above mediaDirectory
-// without a configured-root boundary, for direct episode input.
-func FindNearestShowDocument(mediaDirectory string) (string, *nfo.Document, error) {
-	return findShowDocument(filepath.Clean(mediaDirectory), "", nil)
-}
-
-func findShowDocument(mediaDirectory, root string, cache map[string]*nfo.Document) (string, *nfo.Document, error) {
+func findShowDocument(mediaDirectory, root string, directories *DirectoryCache, documents *DocumentCache) (string, *nfo.Document, error) {
 	for current := mediaDirectory; ; current = filepath.Dir(current) {
 		candidate := filepath.Join(current, "tvshow.nfo")
-		if cached, ok := cache[candidate]; ok {
-			return current, cached, nil
+		present, err := showNFOPresent(candidate, directories)
+		if err != nil {
+			return "", nil, err
 		}
-		if _, err := fsstate.RegularFile(candidate); err == nil {
-			document, err := nfo.ReadFile(candidate)
+		if present {
+			var document *nfo.Document
+			if documents != nil {
+				document, err = documents.Load(candidate)
+			} else {
+				document, err = nfo.ReadFile(candidate)
+			}
 			if err != nil {
 				return "", nil, err
 			}
 			if document.Root().Name.Local != "tvshow" {
 				return "", nil, fmt.Errorf("show NFO %s has root %q", candidate, document.Root().Name.Local)
 			}
-			if cache != nil {
-				cache[candidate] = document
-			}
 			return current, document, nil
-		} else if !os.IsNotExist(err) {
-			return "", nil, fmt.Errorf("inspect show NFO %s: %w", candidate, err)
 		}
 		parent := filepath.Dir(current)
 		if current == root || parent == current {
@@ -416,6 +410,28 @@ func findShowDocument(mediaDirectory, root string, cache map[string]*nfo.Documen
 		return "", nil, fmt.Errorf("episode requires tvshow.nfo above %s: %w", mediaDirectory, os.ErrNotExist)
 	}
 	return "", nil, fmt.Errorf("episode requires tvshow.nfo between %s and %s: %w", mediaDirectory, root, os.ErrNotExist)
+}
+
+func showNFOPresent(candidate string, directories *DirectoryCache) (bool, error) {
+	if directories != nil {
+		_, found, err := directories.Lookup(filepath.Dir(candidate), filepath.Base(candidate))
+		if err != nil {
+			if os.IsNotExist(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("inspect show NFO %s: %w", candidate, err)
+		}
+		if !found {
+			return false, nil
+		}
+	}
+	if _, err := fsstate.RegularFile(candidate); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect show NFO %s: %w", candidate, err)
+	}
+	return true, nil
 }
 
 func assemblePlan(unit *mediaUnit, newStem string, refresh probe.RefreshResult) (*Plan, error) {
@@ -495,6 +511,8 @@ func CombinePlans(unitPlans []*Plan, seasonFolders, titleFolders []FolderRename)
 			})
 			combined.updates = append(combined.updates, nfoUpdate{path: update.path, document: update.document, operation: operation})
 		}
+	}
+	for _, unit := range unitPlans {
 		for _, rename := range unit.fileRenames {
 			appendRename(rename, &files)
 		}

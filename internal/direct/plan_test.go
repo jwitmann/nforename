@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"nforename/internal/config"
-	"nforename/internal/nfo"
 	"nforename/internal/probe"
 	"nforename/renamer"
 )
@@ -111,12 +113,12 @@ func TestFindShowDocumentCacheReusesParsedShowNFO(t *testing.T) {
 
 	root := t.TempDir()
 	writeDirectFile(t, root, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
-	cache := make(map[string]*nfo.Document)
-	firstDir, first, err := FindShowDocumentWithCache(root, root, cache)
+	cache := NewDocumentCache()
+	firstDir, first, err := FindShowDocumentWithCache(root, root, nil, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondDir, second, err := FindShowDocumentWithCache(root, root, cache)
+	secondDir, second, err := FindShowDocumentWithCache(root, root, nil, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +412,53 @@ func TestDirectoryCacheReusesListingAndErrors(t *testing.T) {
 	}
 	if _, err := cache.ReadDir(missing); err == nil {
 		t.Fatal("cached ReadDir lost directory error")
+	}
+}
+
+func TestDirectoryCacheCoalescesConcurrentReads(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	writeDirectFile(t, directory, "file.srt", "1")
+	cache := NewDirectoryCache()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	var calls atomic.Int32
+	cache.readDir = func(path string) ([]os.DirEntry, error) {
+		calls.Add(1)
+		once.Do(func() { close(entered) })
+		<-release
+		return os.ReadDir(path)
+	}
+	const readers = 16
+	var wait sync.WaitGroup
+	errorsSeen := make(chan error, readers)
+	for i := 0; i < readers; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			entries, err := cache.ReadDir(directory)
+			if err == nil && len(entries) != 1 {
+				err = os.ErrInvalid
+			}
+			errorsSeen <- err
+		}()
+	}
+	<-entered
+	for i := 0; i < 100; i++ {
+		runtime.Gosched()
+	}
+	close(release)
+	wait.Wait()
+	close(errorsSeen)
+	for err := range errorsSeen {
+		if err != nil {
+			t.Fatalf("ReadDir: %v", err)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("directory reads = %d, want 1 coalesced read", got)
 	}
 }
 

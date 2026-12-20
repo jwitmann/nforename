@@ -3,10 +3,13 @@ package direct
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"nforename/internal/config"
+	"nforename/internal/nfo"
 )
 
 func TestResolveInputAcceptsNFOMediaAndBasename(t *testing.T) {
@@ -121,6 +124,107 @@ func TestResolveInputRejectsUnsupportedExtensionAndSymlinks(t *testing.T) {
 	if _, err := resolveInput(cfg, link); err == nil {
 		t.Fatal("resolveInput accepted symlink NFO")
 	}
+}
+
+func TestTargetResolverReusesDirectoryAndShowDocumentCaches(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	show := filepath.Join(root, "OldShow")
+	season := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDirectFile(t, show, "tvshow.nfo", `<tvshow><title>Show</title></tvshow>`)
+	var media []string
+	for _, stem := range []string{"One", "Two"} {
+		writeDirectFile(t, season, stem+".nfo", `<episodedetails><season>1</season><episode>1</episode></episodedetails>`)
+		media = append(media, writeDirectFile(t, season, stem+".mkv", "media"))
+	}
+	cfg := resolveTestConfig([]string{".mkv"})
+	directories := NewDirectoryCache()
+	seasonReads := 0
+	directories.readDir = func(path string) ([]os.DirEntry, error) {
+		if path == season {
+			seasonReads++
+		}
+		return os.ReadDir(path)
+	}
+	resolver := NewTargetResolver(cfg, directories)
+	originalLoad := resolver.documents.load
+	showReads := 0
+	resolver.documents.load = func(path string) (*nfo.Document, error) {
+		if filepath.Base(path) == "tvshow.nfo" {
+			showReads++
+		}
+		return originalLoad(path)
+	}
+
+	for _, path := range media {
+		target, err := resolver.Resolve(path)
+		if err != nil {
+			t.Fatalf("Resolve(%s): %v", path, err)
+		}
+		if target.TitlePath != show {
+			t.Errorf("Resolve(%s) title path = %q, want %q", path, target.TitlePath, show)
+		}
+	}
+	if seasonReads != 1 {
+		t.Errorf("season directory reads = %d, want 1 cached listing", seasonReads)
+	}
+	if showReads != 1 {
+		t.Errorf("tvshow.nfo reads = %d, want 1 coalesced parse", showReads)
+	}
+}
+
+func TestDocumentCacheCoalescesConcurrentLoads(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	path := writeDirectFile(t, directory, "Movie.nfo", `<movie/>`)
+	cache := NewDocumentCache()
+	originalLoad := cache.load
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	calls := 0
+	cache.load = func(path string) (*nfo.Document, error) {
+		calls++
+		once.Do(func() { close(entered) })
+		<-release
+		return originalLoad(path)
+	}
+
+	var wait sync.WaitGroup
+	const readers = 8
+	errorsSeen := make(chan error, readers)
+	for i := 0; i < readers; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			_, err := cache.Load(path)
+			errorsSeen <- err
+		}()
+	}
+	<-entered
+	for i := 0; i < 100; i++ {
+		runtime.Gosched()
+	}
+	close(release)
+	wait.Wait()
+	close(errorsSeen)
+	for err := range errorsSeen {
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("document loader calls = %d, want 1", calls)
+	}
+}
+
+func resolveInput(cfg *config.Config, input string) (resolvedInput, error) {
+	return NewTargetResolver(cfg, nil).resolveRawInput(input)
 }
 
 func resolveTestConfig(extensions []string) *config.Config {

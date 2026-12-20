@@ -124,6 +124,27 @@ func (p *Planner) PlanTarget(ctx context.Context, input string, selection Select
 	return wrapPlan(planned.UnitPlan), diagnostics, nil
 }
 
+// PlanTargets resolves one or more exact NFO/media/basename inputs without
+// writing and applies the selected folder, season, and file operations to all
+// valid targets as one combined plan. Per-target resolution errors are
+// returned as diagnostics.
+func (p *Planner) PlanTargets(ctx context.Context, inputs []string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.config == nil {
+		return nil, nil, fmt.Errorf("uninitialized planner")
+	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("plan targets requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	planned, diagnostics, err := (&batch.Planner{Config: p.config, Cache: p.cache}).PlanTargets(ctx, inputs, batch.Selection(selection))
+	if err != nil {
+		return nil, nil, err
+	}
+	return wrapPlan(planned.UnitPlan), diagnostics, nil
+}
+
 // BatchDefaults returns the operations selected by the loaded configuration
 // when no operation flags are given.
 func (p *Planner) BatchDefaults() Selection {
@@ -147,6 +168,25 @@ func (p *Planner) PlanBatch(ctx context.Context, root string, selection Selectio
 		return nil, nil, err
 	}
 	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).Plan(ctx, root, batch.Selection(selection))
+	if err != nil {
+		return nil, nil, err
+	}
+	return wrapPlan(planned.UnitPlan), planned.Diagnostics, nil
+}
+
+// PlanBatchRoots plans one or more explicit roots without writing as one
+// combined batch pass. Empty roots scan all configured category roots.
+func (p *Planner) PlanBatchRoots(ctx context.Context, roots []string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.config == nil {
+		return nil, nil, fmt.Errorf("uninitialized planner")
+	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("plan batch roots requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	planned, err := (&batch.Planner{Config: p.config, Cache: p.cache}).PlanRoots(ctx, roots, batch.Selection(selection))
 	if err != nil {
 		return nil, nil, err
 	}

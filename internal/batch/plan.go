@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"nforename/internal/cleanup"
 	"nforename/internal/config"
@@ -60,6 +59,7 @@ type candidate struct {
 	refresh      *probe.RefreshResult
 	unitPlan     *direct.Plan
 	included     bool
+	inputIndex   int
 }
 
 type folderGroup struct {
@@ -74,8 +74,20 @@ type renameOwner struct {
 }
 
 // Plan discovers all selected media, isolates invalid/colliding units, and
-// returns one ordered plan for unrelated valid units.
+// returns one ordered plan for unrelated valid units. An empty root scans
+// configured category roots.
 func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*Plan, error) {
+	var roots []string
+	if root != "" {
+		roots = []string{root}
+	}
+	return p.PlanRoots(ctx, roots, selection)
+}
+
+// PlanRoots discovers all selected media below the supplied roots, isolates
+// invalid/colliding units, and returns one ordered plan. Empty roots scan
+// configured category roots.
+func (p *Planner) PlanRoots(ctx context.Context, roots []string, selection Selection) (*Plan, error) {
 	if p == nil || p.Config == nil {
 		return nil, fmt.Errorf("batch planner requires configuration")
 	}
@@ -85,12 +97,12 @@ func (p *Planner) Plan(ctx context.Context, root string, selection Selection) (*
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	roots, diagnostics, err := p.scanRoots(root, selection)
+	scanRoots, diagnostics, err := p.scanRoots(roots, selection)
 	if err != nil {
 		return nil, err
 	}
 	directories := direct.NewDirectoryCache()
-	candidates, discoverDiagnostics := p.discover(roots, selection, directories)
+	candidates, discoverDiagnostics := p.discover(scanRoots, selection, directories)
 	diagnostics = append(diagnostics, discoverDiagnostics...)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -115,10 +127,154 @@ func (p *Planner) PlanTarget(ctx context.Context, input string, selection Select
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	target, err := direct.ResolveTarget(p.Config, input)
+	directories := direct.NewDirectoryCache()
+	target, err := direct.NewTargetResolver(p.Config, directories).Resolve(input)
 	if err != nil {
 		return nil, nil, err
 	}
+	unit := targetCandidate(target)
+	planned, diagnostics, err := p.planResolved(ctx, []*candidate{unit}, selection, directories)
+	if err != nil {
+		return nil, nil, err
+	}
+	return planned, diagnostics, nil
+}
+
+// PlanTargets resolves one or more exact targets and plans them as one
+// combined operation set. Per-target resolution failures are diagnostics;
+// valid independent targets still enter the shared planning pipeline.
+func (p *Planner) PlanTargets(ctx context.Context, inputs []string, selection Selection) (*Plan, []renamer.Diagnostic, error) {
+	if p == nil || p.Config == nil {
+		return nil, nil, fmt.Errorf("target planner requires configuration")
+	}
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("target planner requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, nil, fmt.Errorf("target planner requires at least one input")
+	}
+	unique := uniqueTargetInputs(inputs)
+	directories := direct.NewDirectoryCache()
+	candidates, resolutionDiagnostics, err := p.resolveTargets(ctx, unique, directories)
+	if err != nil {
+		return nil, nil, err
+	}
+	planned, phaseDiagnostics, err := p.planResolved(ctx, candidates, selection, directories)
+	if err != nil {
+		return nil, nil, err
+	}
+	diagnostics := mergeTargetDiagnostics(unique, candidates, resolutionDiagnostics, phaseDiagnostics)
+	planned.Diagnostics = diagnostics
+	return planned, diagnostics, nil
+}
+
+type targetOutcome struct {
+	target direct.ResolvedTarget
+	path   string
+	index  int
+	err    error
+}
+
+func (p *Planner) resolveTargets(ctx context.Context, unique []string, directories *direct.DirectoryCache) ([]*candidate, []renamer.Diagnostic, error) {
+	outcomes := make([]targetOutcome, len(unique))
+	resolver := direct.NewTargetResolver(p.Config, directories)
+	workers := parallel.Workers(p.Config.Cores, len(unique))
+	parallel.ForEach(len(unique), workers, func(index int) {
+		if ctx.Err() != nil {
+			return
+		}
+		target, err := resolver.Resolve(unique[index])
+		outcomes[index] = targetOutcome{target: target, path: unique[index], index: index, err: err}
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	var diagnostics []renamer.Diagnostic
+	var candidates []*candidate
+	seenPaths := make(map[string]struct{}, len(outcomes))
+	seenFiles := newFileIdentityTracker()
+	for _, outcome := range outcomes {
+		if outcome.err != nil {
+			diagnostics = append(diagnostics, renamer.Diagnostic{
+				Kind: renamer.DiagnosticError, Path: outcome.path, Message: outcome.err.Error(),
+			})
+			continue
+		}
+		mediaPath := filepath.Clean(outcome.target.MediaPath)
+		if _, seen := seenPaths[mediaPath]; seen {
+			continue
+		}
+		info, err := fsstate.RegularFile(mediaPath)
+		if err != nil {
+			diagnostics = append(diagnostics, renamer.Diagnostic{
+				Kind: renamer.DiagnosticError, Path: outcome.path, Message: err.Error(),
+			})
+			continue
+		}
+		if seenFiles.alreadySeen(info) {
+			continue
+		}
+		seenPaths[mediaPath] = struct{}{}
+		unit := targetCandidate(outcome.target)
+		unit.id = len(candidates)
+		unit.inputIndex = outcome.index
+		candidates = append(candidates, unit)
+	}
+	return candidates, diagnostics, nil
+}
+
+func mergeTargetDiagnostics(unique []string, candidates []*candidate, resolution, phase []renamer.Diagnostic) []renamer.Diagnostic {
+	order := make(map[string]int, len(unique)+2*len(candidates))
+	for index, path := range unique {
+		order[path] = index
+	}
+	for _, unit := range candidates {
+		order[unit.mediaPath] = unit.inputIndex
+		order[unit.nfoPath] = unit.inputIndex
+	}
+	diagnostics := append(append([]renamer.Diagnostic(nil), resolution...), phase...)
+	fallback := len(unique)
+	sort.SliceStable(diagnostics, func(i, j int) bool {
+		return targetDiagnosticIndex(diagnostics[i].Path, order, fallback) < targetDiagnosticIndex(diagnostics[j].Path, order, fallback)
+	})
+	return diagnostics
+}
+
+func targetDiagnosticIndex(path string, order map[string]int, fallback int) int {
+	if index, ok := order[path]; ok {
+		return index
+	}
+	if absolute, err := fsstate.CleanAbsolute(path); err == nil {
+		if index, ok := order[absolute]; ok {
+			return index
+		}
+	}
+	return fallback
+}
+
+func uniqueTargetInputs(inputs []string) []string {
+	seen := make(map[string]struct{}, len(inputs))
+	unique := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		path := input
+		if input != "" {
+			if absolute, err := fsstate.CleanAbsolute(input); err == nil {
+				path = absolute
+			}
+		}
+		if _, duplicate := seen[path]; duplicate {
+			continue
+		}
+		seen[path] = struct{}{}
+		unique = append(unique, path)
+	}
+	return unique
+}
+
+func targetCandidate(target direct.ResolvedTarget) *candidate {
 	unit := &candidate{
 		category:    target.Category,
 		boundary:    filepath.Clean(target.MediaPath),
@@ -133,11 +289,7 @@ func (p *Planner) PlanTarget(ctx context.Context, input string, selection Select
 	if target.Category.Kind.Episodic() {
 		unit.seasonPath = existingSeason(target.TitlePath, filepath.Dir(target.MediaPath))
 	}
-	planned, diagnostics, err := p.planResolved(ctx, []*candidate{unit}, selection, direct.NewDirectoryCache())
-	if err != nil {
-		return nil, nil, err
-	}
-	return planned, diagnostics, nil
+	return unit
 }
 
 func (p *Planner) planResolved(ctx context.Context, candidates []*candidate, selection Selection, directories *direct.DirectoryCache) (*Plan, []renamer.Diagnostic, error) {
@@ -183,19 +335,26 @@ func (p *Planner) planResolved(ctx context.Context, candidates []*candidate, sel
 	return &Plan{UnitPlan: combined, Diagnostics: diagnostics}, diagnostics, nil
 }
 
-func (p *Planner) scanRoots(input string, selection Selection) ([]scanRoot, []renamer.Diagnostic, error) {
-	if input != "" {
-		absolute, err := fsstate.CleanAbsolute(input)
-		if err != nil {
-			return nil, nil, err
-		}
-		if _, err := fsstate.Directory(absolute); err != nil {
-			return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
+func (p *Planner) scanRoots(inputs []string, selection Selection) ([]scanRoot, []renamer.Diagnostic, error) {
+	if len(inputs) != 0 {
+		roots := make([]scanRoot, 0, len(inputs))
+		for _, input := range inputs {
+			if input == "" {
+				return nil, nil, fmt.Errorf("batch root must not be empty")
+			}
+			absolute, err := fsstate.CleanAbsolute(input)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, err := fsstate.Directory(absolute); err != nil {
+				return nil, nil, fmt.Errorf("batch root %s: %w", absolute, err)
+			}
+			roots = append(roots, scanRoot{path: absolute, boundary: absolute})
 		}
 		if !hasActiveCategory(p.Config, selection) {
 			return nil, nil, nil
 		}
-		return []scanRoot{{path: absolute, boundary: absolute}}, nil, nil
+		return roots, nil, nil
 	}
 	if !hasActiveCategory(p.Config, selection) {
 		return nil, nil, nil
@@ -239,8 +398,8 @@ type discovery struct {
 	directories *direct.DirectoryCache
 	extensions  []string
 	visitedDirs map[string]struct{}
-	seenIDs     map[string]struct{}
-	seen        []os.FileInfo
+	roots       []scanRoot
+	seenFiles   *fileIdentityTracker
 	candidates  []*candidate
 	diagnostics []renamer.Diagnostic
 }
@@ -250,15 +409,16 @@ func (p *Planner) discover(roots []scanRoot, selection Selection, directories *d
 		directories: directories,
 		extensions:  direct.SupportedMediaExtensions(p.Config),
 		visitedDirs: make(map[string]struct{}),
-		seenIDs:     make(map[string]struct{}),
+		roots:       roots,
+		seenFiles:   newFileIdentityTracker(),
 	}
 	for _, root := range roots {
-		scan.walk(root, root.path)
+		scan.walk(root.path)
 	}
-	return p.resolveAssociations(scan.candidates, selection, scan.diagnostics)
+	return p.resolveAssociations(scan.candidates, selection, scan.diagnostics, directories)
 }
 
-func (d *discovery) walk(root scanRoot, directory string) {
+func (d *discovery) walk(directory string) {
 	clean := filepath.Clean(directory)
 	if _, visited := d.visitedDirs[clean]; visited {
 		return
@@ -275,18 +435,17 @@ func (d *discovery) walk(root scanRoot, directory string) {
 			continue
 		}
 		if entry.IsDir() {
-			d.walk(root, path)
+			d.walk(path)
 			continue
 		}
 		if !direct.IsMediaExtension(filepath.Ext(path), d.extensions) {
 			continue
 		}
 		info, err := fsstate.RegularFile(path)
-		if err != nil || d.alreadySeen(info) {
+		if err != nil || d.seenFiles.alreadySeen(info) {
 			continue
 		}
-		d.seen = append(d.seen, info)
-		unit, diagnostic := associate(root, path, d.directories)
+		unit, diagnostic := associate(d.boundaryFor(path), path, d.directories)
 		if diagnostic != nil {
 			d.diagnostics = append(d.diagnostics, *diagnostic)
 			continue
@@ -296,33 +455,45 @@ func (d *discovery) walk(root scanRoot, directory string) {
 	}
 }
 
-func (d *discovery) alreadySeen(info os.FileInfo) bool {
+func (d *discovery) boundaryFor(mediaPath string) string {
+	boundary := ""
+	for _, root := range d.roots {
+		if direct.PathWithin(root.path, mediaPath) && len(root.boundary) > len(boundary) {
+			boundary = root.boundary
+		}
+	}
+	return boundary
+}
+
+type fileIdentityTracker struct {
+	seenIDs map[string]struct{}
+	seen    []os.FileInfo
+}
+
+func newFileIdentityTracker() *fileIdentityTracker {
+	return &fileIdentityTracker{seenIDs: make(map[string]struct{})}
+}
+
+func (t *fileIdentityTracker) alreadySeen(info os.FileInfo) bool {
 	if identity, ok := fsstate.Identity(info); ok {
-		if _, seen := d.seenIDs[identity]; seen {
+		if _, seen := t.seenIDs[identity]; seen {
 			return true
 		}
-		d.seenIDs[identity] = struct{}{}
+		t.seenIDs[identity] = struct{}{}
 		return false
 	}
-	if previouslySeen(d.seen, info) {
-		return true
-	}
-	d.seen = append(d.seen, info)
-	return false
-}
-
-func previouslySeen(seen []os.FileInfo, current os.FileInfo) bool {
-	for _, info := range seen {
-		if os.SameFile(info, current) {
+	for _, seen := range t.seen {
+		if os.SameFile(seen, info) {
 			return true
 		}
 	}
+	t.seen = append(t.seen, info)
 	return false
 }
 
-func associate(root scanRoot, mediaPath string, directories *direct.DirectoryCache) (*candidate, *renamer.Diagnostic) {
+func associate(boundary, mediaPath string, directories *direct.DirectoryCache) (*candidate, *renamer.Diagnostic) {
 	unit := &candidate{
-		boundary:  root.boundary,
+		boundary:  boundary,
 		mediaPath: filepath.Clean(mediaPath),
 		titlePath: filepath.Dir(mediaPath),
 		documents: make(map[string]*nfo.Document),
@@ -346,7 +517,7 @@ type parsedDocument struct {
 	err      error
 }
 
-func (p *Planner) resolveAssociations(candidates []*candidate, selection Selection, diagnostics []renamer.Diagnostic) ([]*candidate, []renamer.Diagnostic) {
+func (p *Planner) resolveAssociations(candidates []*candidate, selection Selection, diagnostics []renamer.Diagnostic, directories *direct.DirectoryCache) ([]*candidate, []renamer.Diagnostic) {
 	pathIndex := make(map[string]int, len(candidates))
 	paths := make([]string, 0, len(candidates))
 	for _, unit := range candidates {
@@ -402,7 +573,7 @@ func (p *Planner) resolveAssociations(candidates []*candidate, selection Selecti
 		}
 	}
 	valid := make([]*candidate, 0, len(candidates))
-	showDocuments := make(map[string]*nfo.Document)
+	showDocuments := direct.NewDocumentCache()
 	for _, unit := range candidates {
 		if accepted[unit.id] == nil || invalid[unit.id] {
 			continue
@@ -412,7 +583,7 @@ func (p *Planner) resolveAssociations(candidates []*candidate, selection Selecti
 				diagnostics = append(diagnostics, renamer.Diagnostic{Kind: renamer.DiagnosticError, Path: unit.nfoPath, Message: "multiple episode numbering values are unsupported or ambiguous"})
 				continue
 			}
-			showDirectory, showDocument, err := direct.FindShowDocumentWithCache(unit.boundary, filepath.Dir(unit.mediaPath), showDocuments)
+			showDirectory, showDocument, err := direct.FindShowDocumentWithCache(unit.boundary, filepath.Dir(unit.mediaPath), directories, showDocuments)
 			if err != nil {
 				kind := renamer.DiagnosticError
 				if errors.Is(err, os.ErrNotExist) {
@@ -499,25 +670,13 @@ func (p *Planner) probeUnits(ctx context.Context, candidates []*candidate, selec
 		return
 	}
 	outcomes := make([]probeOutcome, len(candidates))
-	jobs := make(chan int, len(indices))
-	for _, index := range indices {
-		jobs <- index
-	}
-	close(jobs)
-	workers := probeWorkers(p.Config.Probe.Workers, len(indices))
-	var wait sync.WaitGroup
-	for worker := 0; worker < workers; worker++ {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			for index := range jobs {
-				unit := candidates[index]
-				result, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
-				outcomes[index] = probeOutcome{result: result, err: err}
-			}
-		}()
-	}
-	wait.Wait()
+	workers := parallel.Workers(p.Config.Probe.Workers, len(indices))
+	parallel.ForEach(len(indices), workers, func(position int) {
+		index := indices[position]
+		unit := candidates[index]
+		result, err := p.Cache.Update(ctx, unit.document, unit.mediaPath, p.Config.Probe.Refresh)
+		outcomes[index] = probeOutcome{result: result, err: err}
+	})
 	for _, index := range indices {
 		unit := candidates[index]
 		outcome := outcomes[index]
@@ -536,16 +695,6 @@ func unitNeedsProbe(unit *candidate, selection Selection) bool {
 		return true
 	}
 	return folderOrSeasonNeedsProbe(unit, selection)
-}
-
-func probeWorkers(configured int64, count int) int {
-	if configured >= int64(count) {
-		return count
-	}
-	if configured < 1 {
-		return 1
-	}
-	return int(configured)
 }
 
 func folderOrSeasonNeedsProbe(unit *candidate, selection Selection) bool {
@@ -574,7 +723,7 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 	invalid := make(map[int]bool)
 	reported := make(map[int]bool)
 	for _, unit := range candidates {
-		if unit.titlePath == filepath.Clean(unit.boundary) || unit.category.Kind == config.KindMusicVideo || unit.category.Templates.Folder == "" {
+		if !unit.included || !folderEligible(unit) {
 			continue
 		}
 		name, err := renderFolder(unit)
@@ -592,6 +741,9 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 		groups[unit.titlePath] = name
 	}
 	for _, unit := range candidates {
+		if !unit.included || !folderEligible(unit) {
+			continue
+		}
 		if invalidGroups[unit.titlePath] || groups[unit.titlePath] != unit.folderName {
 			invalid[unit.id] = true
 		}
@@ -607,6 +759,12 @@ func (p *Planner) prepareFolders(candidates []*candidate, selection Selection, d
 		}
 	}
 	return candidates
+}
+
+func folderEligible(unit *candidate) bool {
+	return unit.titlePath != filepath.Clean(unit.boundary) &&
+		unit.category.Kind != config.KindMusicVideo &&
+		unit.category.Templates.Folder != ""
 }
 
 func renderFolder(unit *candidate) (string, error) {
@@ -646,7 +804,7 @@ func (p *Planner) prepareSeasons(candidates []*candidate, selection Selection, d
 		seasonNumbers[unit.seasonPath] = unit.seasonNumber
 	}
 	for _, unit := range candidates {
-		if !invalidGroups[unit.seasonPath] {
+		if !unit.included || !invalidGroups[unit.seasonPath] {
 			continue
 		}
 		unit.included = false

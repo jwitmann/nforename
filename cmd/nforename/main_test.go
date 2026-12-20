@@ -53,7 +53,7 @@ func (failingWriter) Write([]byte) (int, error) {
 }
 
 func TestRunRejectsInvalidUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"--file"}, {"--file", "movie", "extra"}, {"--file=false", "movie"}} {
+	for _, args := range [][]string{nil, {"--file"}, {"--file=false", "movie"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("run(%v) code = %d, want 2", args, code)
